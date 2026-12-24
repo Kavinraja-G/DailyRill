@@ -3,22 +3,27 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-		<meta name="color-scheme" content="light dark" />
-		<meta name="theme-color" content="#E4EBE4" media="(prefers-color-scheme: light)" />
-		<meta name="theme-color" content="#0F1F1D" media="(prefers-color-scheme: dark)" />
-		<link rel="icon" href="%sveltekit.assets%/icon.svg" type="image/svg+xml" />
+		<meta name="color-scheme" content="dark light" />
+		<meta name="theme-color" content="#101114" />
+		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/icon-192.png" />
 		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
 		<title>DailyRill</title>
 		<script>
-			// Runs before the first paint, so the wrong theme never flashes.
+			// Runs before the first paint, so the wrong colors never flash.
 			(function () {
-				var t = 'system';
+				var t = 'dark';
 				try {
 					t = localStorage.getItem('dailyrill.theme') || t;
+					var accent = (localStorage.getItem('dailyrill.accent') || '').split(' ');
+					if (accent.length === 3) {
+						document.documentElement.style.setProperty('--accent-light', accent[1]);
+						document.documentElement.style.setProperty('--accent-dark', accent[2]);
+					}
 				} catch (e) {}
 				if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 				document.documentElement.dataset.theme = t;
+				if (t === 'light') document.querySelector('meta[name=theme-color]').content = '#eeeff2';
 			})();
 		</script>
 		%sveltekit.head%

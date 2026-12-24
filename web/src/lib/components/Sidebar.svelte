@@ -7,6 +7,7 @@
 	import { toasts } from '#lib/toast.svelte.ts';
 	import type { FolderNode } from '#lib/tree.ts';
 	import Icon from './Icon.svelte';
+	import Logo from './Logo.svelte';
 	import Menu from './Menu.svelte';
 	import type { Editing } from './EditItem.svelte';
 
@@ -42,7 +43,7 @@
 		onclick={onnavigate}
 		aria-current={current ? 'page' : undefined}
 		style:padding-left="{0.75 + depth * 1}rem"
-		class={['flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg pr-2', current ? 'bg-ink text-chalk [&_span]:text-inherit' : 'hover:bg-bank-deep']}
+		class={['flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg pr-2', current ? 'bg-water font-semibold text-chalk [&_span]:text-inherit' : 'hover:bg-bank-deep']}
 	>
 		<span class="flex-1 truncate">{label}</span>
 		{#if error}<span class="text-danger" title={error}><Icon name="warn" size={16} /><span class="sr-only">{error}</span></span>{/if}
@@ -101,7 +102,7 @@
 
 <div class="flex h-full flex-col bg-bank pt-[env(safe-area-inset-top)]">
 	<div class="flex h-16 shrink-0 items-center justify-between pr-2 pl-5">
-		<a href="/" onclick={onnavigate} class="text-xl font-extrabold tracking-tight">{APP_NAME}</a>
+		<a href="/" onclick={onnavigate} class="flex items-center gap-2 text-xl font-extrabold tracking-tight"><Logo />{APP_NAME}</a>
 		<button class="icon-btn" aria-label="Follow a site" title="Follow a site" onclick={onadd}><Icon name="plus" /></button>
 	</div>
 	<nav aria-label="Feeds" class="min-h-0 flex-1 overflow-y-auto px-2 pb-4 text-[0.9375rem]">

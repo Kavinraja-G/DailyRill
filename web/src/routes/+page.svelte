@@ -201,7 +201,7 @@
 	{#if drawer}
 		<div class="fixed inset-0 z-40 flex xl:hidden">
 			<div class="w-[min(20rem,85vw)]">{@render sidebar()}</div>
-			<button class="flex-1 bg-[rgb(10_25_23/0.45)]" aria-label="Close the feed list" onclick={() => (drawer = false)}></button>
+			<button class="flex-1 bg-black/55" aria-label="Close the feed list" onclick={() => (drawer = false)}></button>
 		</div>
 	{/if}
 

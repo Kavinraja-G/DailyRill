@@ -24,30 +24,32 @@
 	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122;
 }
 
-/* A chalk stream: pale stone banks, clear water, and a kingfisher. */
+/* Neutral graphite, so that the accent and the articles bring the color. The
+   names come from a stream: chalk to read on, banks beside it, the dry bed, the
+   water, and an orange kingfisher. accent.ts repeats --chalk and --bank. */
 :root {
+	color-scheme: dark;
+	--chalk: #17181c;
+	--bank: #101114;
+	--bank-deep: #282a31;
+	--bed: #484b56;
+	--ink: #e9eaee;
+	--ink-soft: #a3a6b1;
+	--water: var(--accent-dark, #6cb2ff);
+	--kingfisher: #f5945c;
+	--danger: #ff8f9c;
+}
+:root[data-theme='light'] {
 	color-scheme: light;
-	--chalk: #f8faf7;
-	--bank: #e4ebe4;
-	--bank-deep: #d3ded4;
-	--bed: #b3c1b7;
-	--ink: #16302c;
-	--ink-soft: #4b635d;
-	--water: #0b7393;
+	--chalk: #fbfbfc;
+	--bank: #eeeff2;
+	--bank-deep: #dddfe5;
+	--bed: #b7bac5;
+	--ink: #1b1c21;
+	--ink-soft: #555863;
+	--water: var(--accent-light, #1c62c4);
 	--kingfisher: #bf4f14;
 	--danger: #a32638;
-}
-:root[data-theme='dark'] {
-	color-scheme: dark;
-	--chalk: #142725;
-	--bank: #0f1f1d;
-	--bank-deep: #213a36;
-	--bed: #3b5650;
-	--ink: #dde8e2;
-	--ink-soft: #9ab2aa;
-	--water: #5bc0db;
-	--kingfisher: #f0915a;
-	--danger: #f28b97;
 }
 
 @theme inline {
@@ -58,6 +60,7 @@
 	--color-ink: var(--ink);
 	--color-ink-soft: var(--ink-soft);
 	--color-water: var(--water);
+	--color-water-pale: color-mix(in srgb, var(--water) 16%, var(--chalk));
 	--color-kingfisher: var(--kingfisher);
 	--color-danger: var(--danger);
 	--font-sans: 'Schibsted Grotesk', system-ui, sans-serif;
@@ -89,7 +92,7 @@
 		margin: auto;
 	}
 	dialog::backdrop {
-		background: rgb(10 25 23 / 0.45);
+		background: rgb(0 0 0 / 0.55);
 	}
 }
 
@@ -109,11 +112,11 @@
 		background: color-mix(in srgb, var(--bank-deep), var(--ink) 9%);
 	}
 	.btn-main {
-		background: var(--ink);
+		background: var(--water);
 		color: var(--chalk);
 	}
 	.btn-main:hover {
-		background: color-mix(in srgb, var(--ink), var(--water) 35%);
+		background: color-mix(in srgb, var(--water), var(--ink) 25%);
 	}
 	.btn-danger {
 		color: var(--danger);

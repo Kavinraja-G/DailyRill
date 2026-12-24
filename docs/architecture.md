@@ -58,10 +58,13 @@ A SvelteKit app built to static files. There is no server-side JavaScript.
 |---|---|
 | `api.ts` | The only module that talks to the server |
 | `platform.ts` | The only module for features that differ between a browser and a future app: storage, sharing, saving files, the server's address |
-| `session`, `library`, `stream` (`.svelte.ts`) | State: who is logged in, folders and feeds, the current article list |
+| `session`, `library`, `stream` (`.svelte.ts`) | State: who is logged in and their display settings, folders and feeds, the current article list |
+| `accent.ts` | Accent colors, and making any color readable in both themes |
 | `rows.ts` | Row positions for the virtual list, and the stream drawing beside it |
 
 The address bar holds what is on screen (`/?feed=3&article=9`), so the back button, reloads and bookmarks work.
+
+Theme, accent and view are saved in the browser, not on the server. A small script in `web/src/app.html` applies the theme and accent before the first paint. It reads the browser's storage directly, because the app has not loaded yet.
 
 Lists of any length stay fast because only visible rows exist on the page. Row heights are fixed, so nothing has to be measured.
 

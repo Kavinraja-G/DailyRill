@@ -90,7 +90,7 @@
 						href={href(a.id)}
 						data-sveltekit-reset="false"
 						aria-current={a.id === openID ? 'true' : undefined}
-						class={['mr-2 ml-9 flex h-full items-center gap-3 rounded-lg py-2 pr-2 pl-2', a.id === openID ? 'bg-bank-deep' : 'hover:bg-bank']}
+						class={['mr-2 ml-9 flex h-full items-center gap-3 rounded-lg py-2 pr-2 pl-2', a.id === openID ? 'bg-water-pale' : 'hover:bg-bank']}
 					>
 						<span class="flex min-w-0 flex-1 flex-col gap-1">
 							{@render meta(a)}

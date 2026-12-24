@@ -151,3 +151,29 @@ test('works on a phone, and the app opens without a network', async ({ page, sit
 	await page.reload();
 	await expect(page.getByText('The server cannot be reached.')).toBeVisible();
 });
+
+test('the accent color is remembered, adjusted per theme, and can be reset', async ({ page }) => {
+	await setUp(page);
+	await page.goto('/settings');
+	const water = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--water').trim());
+	await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+	await page.getByText('Light', { exact: true }).click();
+	const original = await water();
+	await page.getByTitle('Violet').click();
+	expect(await water()).toBe('#7447c7');
+	// Visible right here, not only on the next page.
+	await expect(page.locator('label', { hasText: 'Light' })).toHaveCSS('background-color', 'rgb(116, 71, 199)');
+	await page.getByText('Dark', { exact: true }).click();
+	const dark = await water();
+	expect(dark).not.toBe('#7447c7');
+	await page.getByLabel('Choose your own').fill('#ffee00');
+	await page.getByText('Light', { exact: true }).click();
+	const custom = await water();
+	await page.reload();
+	await expect(page.getByLabel('Choose your own')).toHaveValue('#ffee00');
+	expect(await water()).toBe(custom);
+	await page.getByTitle('River').click();
+	await page.reload();
+	await expect(page.getByRole('radio', { name: 'River' })).toBeChecked();
+	expect(await water()).toBe(original);
+});

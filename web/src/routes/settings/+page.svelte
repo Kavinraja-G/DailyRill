@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { api, type Backups, type User } from '#lib/api.ts';
 	import { APP_NAME } from '#lib/app.ts';
+	import AccentPicker from '#lib/components/AccentPicker.svelte';
 	import Confirm from '#lib/components/Confirm.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { library } from '#lib/library.svelte.ts';
@@ -43,9 +44,9 @@
 	}
 
 	const themes: [Theme, string][] = [
-		['system', 'Match my device'],
+		['dark', 'Dark'],
 		['light', 'Light'],
-		['dark', 'Dark']
+		['system', 'Match my device']
 	];
 
 	const changePassword = () =>
@@ -96,13 +97,15 @@
 		<section class="block-section">
 			<h2>Appearance</h2>
 			<fieldset class="flex flex-wrap gap-2">
-				<legend class="sr-only">Theme</legend>
+				<legend class="mb-3 font-semibold">Theme</legend>
 				{#each themes as [value, label] (value)}
-					<label class="btn has-checked:bg-ink has-checked:text-chalk has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-water">
+					<label class="btn has-checked:bg-water has-checked:text-chalk has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-water">
 						<input type="radio" name="theme" class="sr-only" checked={prefs.theme === value} onchange={() => prefs.setTheme(value)} />{label}
 					</label>
 				{/each}
 			</fieldset>
+			<AccentPicker />
+			<p class="text-sm text-ink-soft">Changes apply at once and are saved on this device.</p>
 		</section>
 
 		<section class="block-section">

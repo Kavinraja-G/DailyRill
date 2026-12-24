@@ -1,3 +1,4 @@
+import { applyAccent, savedAccent } from './accent';
 import { api, type Status, type User } from './api';
 import { storage } from './platform';
 
@@ -26,7 +27,8 @@ const oneOf = <T extends string>(value: string | null, options: readonly T[]): T
 	options.find((o) => o === value) ?? options[0];
 
 class Preferences {
-	theme = $state<Theme>(oneOf(storage.get('theme'), ['system', 'light', 'dark']));
+	theme = $state<Theme>(oneOf(storage.get('theme'), ['dark', 'light', 'system']));
+	accent = $state(savedAccent());
 	view = $state<View>(oneOf(storage.get('view'), ['list', 'grid']));
 	unreadOnly = $state(storage.get('unread') !== 'false');
 	#closed = $state<number[]>(JSON.parse(storage.get('closed') ?? '[]'));
@@ -34,6 +36,10 @@ class Preferences {
 	setTheme(theme: Theme) {
 		this.theme = theme;
 		storage.set('theme', theme);
+	}
+	setAccent(color: string) {
+		this.accent = color;
+		applyAccent(color);
 	}
 	setView(view: View) {
 		this.view = view;

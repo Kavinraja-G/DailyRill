@@ -35,7 +35,12 @@
 	$effect(() => {
 		const dark = matchMedia('(prefers-color-scheme: dark)');
 		const apply = () => {
-			document.documentElement.dataset.theme = prefs.theme === 'system' ? (dark.matches ? 'dark' : 'light') : prefs.theme;
+			const root = document.documentElement;
+			root.dataset.theme = prefs.theme === 'system' ? (dark.matches ? 'dark' : 'light') : prefs.theme;
+			// Colors the browser's own bar on phones.
+			document
+				.querySelector('meta[name=theme-color]')
+				?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bank').trim());
 		};
 		apply();
 		dark.addEventListener('change', apply);

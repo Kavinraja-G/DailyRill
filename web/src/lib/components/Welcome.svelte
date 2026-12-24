@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { APP_NAME } from '#lib/app.ts';
+	import Logo from './Logo.svelte';
 	let { title, children }: { title: string; children: Snippet } = $props();
 </script>
 
@@ -16,6 +17,7 @@
 	</svg>
 	<div class="relative ml-24 flex items-center px-6 py-10 sm:ml-0 sm:px-16">
 		<div class="w-full max-w-sm">
+			<p class="mb-10 flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><Logo size={30} />{APP_NAME}</p>
 			<h1 class="mb-6 text-3xl font-extrabold tracking-tight">{title}</h1>
 			{@render children()}
 		</div>

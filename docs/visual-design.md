@@ -17,20 +17,40 @@ This is the one expressive element. Everything around it stays quiet. Think twic
 
 `streamPath` in `web/src/lib/rows.ts` draws it, one piece per row. Screen readers get the same facts as text.
 
-## Colours
+## Logo
 
-Defined once in `web/src/app.css`, for light and dark.
+A "D" with a stream running through it. The left bank uses the text color, the right one the accent color.
 
-| Name | Light | Dark | Use |
+| File | Use |
+|---|---|
+| `web/src/lib/components/Logo.svelte` | In the app; follows the theme and accent |
+| `web/static/favicon.svg` | Browser tab; follows the device's light or dark setting |
+| `web/static/icon.svg`, `icon-192.png`, `icon-512.png` | Installed app. The PNGs are drawn from the SVG without its rounded corners, because devices add their own |
+
+Keep the gap open and the shape flat: no outlines, gradients or shadows.
+
+## Colors
+
+Defined in `web/src/app.css`.
+
+| Name | Dark | Light | Use |
 |---|---|---|---|
-| `chalk` | `#F8FAF7` | `#142725` | Reading surfaces |
-| `bank` | `#E4EBE4` | `#0F1F1D` | Sidebar, cards |
-| `bank-deep` | `#D3DED4` | `#213A36` | Buttons, selection |
-| `bed` | `#B3C1B7` | `#3B5650` | Borders, the dry stream |
-| `ink`, `ink-soft` | `#16302C`, `#4B635D` | `#DDE8E2`, `#9AB2AA` | Text |
-| `water` | `#0B7393` | `#5BC0DB` | Unread, links, focus |
-| `kingfisher` | `#BF4F14` | `#F0915A` | Stars, and nothing else |
-| `danger` | `#A32638` | `#F28B97` | Errors, deleting |
+| `chalk` | `#17181C` | `#FBFBFC` | Reading surfaces |
+| `bank` | `#101114` | `#EEEFF2` | Sidebar, cards |
+| `bank-deep` | `#282A31` | `#DDDFE5` | Quiet buttons, hover |
+| `bed` | `#484B56` | `#B7BAC5` | Borders, the dry stream |
+| `ink`, `ink-soft` | `#E9EAEE`, `#A3A6B1` | `#1B1C21`, `#555863` | Text |
+| `water` | `#6CB2FF` | `#1C62C4` | The accent: unread articles, links, main buttons, whatever is selected, focus. These are the defaults |
+| `kingfisher` | `#F5945C` | `#BF4F14` | Stars, and nothing else |
+| `danger` | `#FF8F9C` | `#A32638` | Errors, deleting |
+
+Dark is the default. The greys are neutral on purpose, so that the accent and the articles bring the color.
+
+### Accent color
+
+Readers can pick another accent under Settings. It is saved on that device. `web/src/lib/accent.ts` changes its lightness until it is readable on each theme's backgrounds: a contrast of at least 4.5 in light and 6 in dark. If you change `chalk` or `bank`, update the values there too; `web/tests/accent.test.ts` fails if a color is no longer readable. The default accent has hand-picked values for both themes.
+
+The presets leave out orange, because it means "starred".
 
 ## Type
 
@@ -50,7 +70,7 @@ Both are included in the app, so nothing loads from a font service. Other script
 ## Ground rules
 
 - Everything works with a keyboard and has a visible focus ring.
-- State is never shown by colour alone.
+- State is never shown by color alone.
 - Motion only answers something the reader did, and respects the reduced-motion setting.
 - New articles are offered with a button. The list never moves on its own.
 - An empty screen says what to do next.
