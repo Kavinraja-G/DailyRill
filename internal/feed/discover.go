@@ -27,7 +27,7 @@ func (f *Fetcher) Discover(ctx context.Context, address string) ([]Candidate, er
 	if err != nil {
 		return nil, err
 	}
-	if p, err := parse(r.body, r.contentType, r.final); err == nil {
+	if p, err := f.parse(ctx, r); err == nil {
 		if r.movedTo != "" {
 			return []Candidate{{r.movedTo, p.Title}}, nil
 		}
@@ -49,7 +49,7 @@ func (f *Fetcher) Discover(ctx context.Context, address string) ([]Candidate, er
 			if err != nil {
 				return
 			}
-			if p, err := parse(pr.body, pr.contentType, pr.final); err == nil {
+			if p, err := f.parse(ctx, pr); err == nil {
 				results[i] = &Candidate{pr.final.String(), p.Title}
 			}
 		})

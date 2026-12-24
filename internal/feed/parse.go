@@ -20,8 +20,8 @@ const (
 )
 
 type Parsed struct {
-	Title, SiteURL, Description string
-	Items                       []Item
+	Title, SiteURL string
+	Items          []Item
 }
 
 type Item struct {
@@ -58,9 +58,8 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 	base.User = nil // credentials must not leak into links
 	site := resolve(&base, src.Link)
 	out = &Parsed{
-		Title:       truncate(plain(src.Title), maxTitleRunes),
-		SiteURL:     site,
-		Description: plain(src.Description),
+		Title:   truncate(plain(src.Title), maxTitleRunes),
+		SiteURL: site,
 	}
 	siteBase := &base
 	if u, err := url.Parse(site); err == nil && site != "" {

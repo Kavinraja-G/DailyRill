@@ -17,11 +17,11 @@ import (
 
 const (
 	pollEvery   = 15 * time.Second
-	batch       = 200
 	perHost     = 2
 	minInterval = 15 * time.Minute
 	maxInterval = 6 * time.Hour
 	maxBackoff  = 24 * time.Hour
+	rateWindow  = 30 * 24 * time.Hour
 )
 
 type Fetcher interface {
@@ -74,7 +74,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	wg.Go(func() { s.runIcons(ctx) })
 	for {
 		if reload || len(queue) == 0 {
-			due, err := s.store.DueFeeds(ctx, time.Now(), batch+len(running))
+			due, err := s.store.DueFeeds(ctx, time.Now())
 			if err != nil && ctx.Err() == nil {
 				s.log.Error("could not look up due feeds", "error", err)
 			}
@@ -130,6 +130,10 @@ func (s *Scheduler) fetch(ctx context.Context, f store.Feed) {
 
 // Subscribe fetches url and, if it is a feed, adds it with its articles.
 func (s *Scheduler) Subscribe(ctx context.Context, userID int64, address, title string, folderID *int64) (store.Feed, error) {
+	address, err := feed.CleanURL(address)
+	if err != nil {
+		return store.Feed{}, &FetchError{err}
+	}
 	res, err := s.fetcher.Fetch(ctx, feed.Request{URL: address})
 	if err != nil {
 		return store.Feed{}, &FetchError{err}
@@ -154,11 +158,12 @@ func (s *Scheduler) save(ctx context.Context, f store.Feed, res *feed.Result, fe
 		out.Error, out.Result = fetchErr.Error(), nil
 		out.NextFetchAt = now.Add(backoff(f.ErrorCount, fetchErr))
 	} else {
-		perDay, err := s.store.PostsPerDay(ctx, f.ID, now)
+		n, oldest, err := s.store.PostsSince(ctx, f.ID, now.Add(-rateWindow))
 		if err != nil {
 			return 0, err
 		}
-		out.NextFetchAt = now.Add(interval(perDay))
+		// What was just fetched is not stored yet. For a new feed it is all there is.
+		out.NextFetchAt = now.Add(interval(max(postsPerDay(n, oldest, now), fetchedRate(res.Feed, now))))
 	}
 	added, err := s.store.SaveFetch(ctx, out)
 	if err == nil {
@@ -169,6 +174,32 @@ func (s *Scheduler) save(ctx context.Context, f store.Feed, res *feed.Result, fe
 		s.bus.Publish(events.Event{Name: events.FeedUpdated, UserID: f.UserID, Data: events.FeedUpdate{FeedID: f.ID, NewArticles: added}})
 	}
 	return added, err
+}
+
+func fetchedRate(p *feed.Parsed, now time.Time) float64 {
+	if p == nil {
+		return 0
+	}
+	n, oldest := 0, now
+	for _, it := range p.Items {
+		if it.Published.After(now.Add(-rateWindow)) && !it.Published.After(now) {
+			n++
+			if it.Published.Before(oldest) {
+				oldest = it.Published
+			}
+		}
+	}
+	return postsPerDay(n, oldest, now)
+}
+
+// postsPerDay estimates a rate from n recent posts. It measures from the oldest
+// one, because a busy feed may only reach back a few hours. A single post says
+// nothing about how often there is one.
+func postsPerDay(n int, oldest, now time.Time) float64 {
+	if n < 2 {
+		return 0
+	}
+	return float64(n) / (max(now.Sub(oldest), time.Hour).Hours() / 24)
 }
 
 // interval checks a feed about twice per expected post, within fixed limits.

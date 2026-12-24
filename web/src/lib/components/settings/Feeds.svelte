@@ -4,26 +4,14 @@
 	import Section from './Section.svelte';
 	import { library } from '#lib/library.svelte.ts';
 	import { saveFile } from '#lib/platform.ts';
+	import { plural } from '#lib/text.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
 	const task = new Task();
 	const failing = $derived(library.feeds.filter((f) => f.last_error));
-	const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 	onMount(() => void library.load().catch(toasts.error));
-
-	function importFile(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		if (!file) return;
-		task.run(async () => {
-			const { added, skipped } = await api.importOPML(file);
-			input.value = '';
-			await library.load();
-			toasts.show(`Added ${plural(added, 'feed')}` + (skipped ? `, skipped ${skipped} you already follow` : ''));
-		});
-	}
 </script>
 
 <Section title="Feeds">
@@ -54,7 +42,10 @@
 		<p class="mt-1 text-ink-soft">OPML is the file format feed readers use for this. It holds your feeds and folders, not your articles.</p>
 		<div class="mt-4 flex flex-wrap gap-2">
 			<label class="btn cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-water">
-				Import OPML<input type="file" accept=".opml,.xml,text/xml" class="sr-only" onchange={importFile} disabled={task.busy} />
+				Import OPML<input type="file" accept=".opml,.xml,text/xml" class="sr-only" onchange={(e) => {
+						const input = e.currentTarget;
+						task.run(() => library.importFrom(input));
+					}} disabled={task.busy} />
 			</label>
 			<button class="btn" disabled={task.busy} onclick={() => task.run(async () => saveFile('dailyrill-feeds.opml', await api.exportOPML()))}>Export OPML</button>
 		</div>

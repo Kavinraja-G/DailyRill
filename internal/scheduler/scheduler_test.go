@@ -336,3 +336,84 @@ func TestIconsAreFetchedOnceForEachWorkingFeed(t *testing.T) {
 		}
 	})
 }
+
+// busySite lists its newest posts and publishes a new one at a steady pace.
+type busySite struct {
+	fakeFetcher
+	start time.Time
+	every time.Duration
+	lists int
+}
+
+func (b *busySite) newest() int { return int(time.Since(b.start) / b.every) }
+
+func (b *busySite) Fetch(context.Context, feed.Request) (*feed.Result, error) {
+	p := &feed.Parsed{Title: "Busy"}
+	for i := b.newest(); i > b.newest()-b.lists; i-- {
+		p.Items = append(p.Items, feed.Item{GUID: fmt.Sprint(i), Title: "t", Published: b.start.Add(time.Duration(i) * b.every)})
+	}
+	return &feed.Result{Feed: p}, nil
+}
+
+func TestBusyFeedLosesNoArticles(t *testing.T) {
+	for _, c := range []struct{ perDay, lists int }{{50, 10}, {150, 30}, {90, 25}} {
+		t.Run(fmt.Sprint(c), func(t *testing.T) {
+			bubble(t, 2, func(t *testing.T, e *env, start func() func()) {
+				site := &busySite{start: time.Now(), every: 24 * time.Hour / time.Duration(c.perDay), lists: c.lists}
+				e.Scheduler.fetcher = site
+				time.Sleep(48 * time.Hour)
+				stop := start()
+				first := site.newest() - c.lists + 1
+				if _, err := e.Subscribe(ctx, e.user.ID, "https://busy.example/feed", "", nil); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(2 * 24 * time.Hour)
+				stop()
+				changes, err := e.st.Changes(ctx, e.user.ID, "", 10_000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Posts of the last 17 minutes may still be waiting for the next check.
+				if want := int((time.Since(site.start)-17*time.Minute)/site.every) - first + 1; len(changes.Articles) < want {
+					t.Errorf("%+v: %d of %d articles", c, len(changes.Articles), want)
+				}
+			})
+		})
+	}
+}
+
+func TestPostsPerDay(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, c := range []struct {
+		n    int
+		ago  time.Duration
+		want float64
+	}{{0, 0, 0}, {1, time.Hour, 0}, {10, 12 * time.Hour, 20}, {30, 30 * 24 * time.Hour, 1}, {5, time.Minute, 120}} {
+		if got := postsPerDay(c.n, now.Add(-c.ago), now); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+	// Old, undated and future posts say nothing about the pace.
+	items := []feed.Item{{Published: now.AddDate(-5, 0, 0)}, {}, {Published: now.AddDate(0, 0, 3)}, {Published: now.Add(-24 * time.Hour)}, {Published: now.Add(-time.Hour)}}
+	if got := fetchedRate(&feed.Parsed{Items: items}, now); got != 2 {
+		t.Errorf("mixed dates: %v", got)
+	}
+}
+
+func TestDeadSiteDoesNotHoldUpOthers(t *testing.T) {
+	bubble(t, 8, func(t *testing.T, e *env, start func() func()) {
+		var urls []string
+		for i := range 300 {
+			urls = append(urls, fmt.Sprintf("https://dead.example/%d", i))
+		}
+		e.fetch.takes = 20 * time.Second
+		e.add(t, e.user.ID, append(urls, "https://good.example/feed")...)
+		stop := start()
+		time.Sleep(time.Minute)
+		stop()
+		if e.fetch.count("https://good.example/feed") == 0 {
+			t.Error("the healthy feed was still waiting after a minute")
+		}
+	})
+}

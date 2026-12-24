@@ -2,12 +2,15 @@ package store
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
+	"github.com/Kavinraja-G/DailyRill/internal/opml"
 )
 
 func TestOpenReopenAndPragmas(t *testing.T) {
@@ -188,7 +191,7 @@ func TestUsers(t *testing.T) {
 	if err := s.DeleteUser(ctx, admin.ID); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("delete with only a disabled spare: %v", err)
 	}
-	if u := must(s.User(ctx, admin.ID)); !u.IsAdmin || u.Disabled {
+	if u := must(s.UserByName(ctx, admin.Username)); !u.IsAdmin || u.Disabled {
 		t.Fatalf("admin changed: %+v", u)
 	}
 
@@ -285,5 +288,89 @@ func TestSessionsAndIdentities(t *testing.T) {
 	}
 	if count(t, s, "SELECT count(*) FROM users") != before {
 		t.Error("half an account was left behind")
+	}
+}
+
+func TestUpgrade(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := openDir(t, dir)
+	u := newUser(t, s, "ann", true)
+	newFeed(t, s, u.ID, "https://a.example/", nil)
+	check(t, s.Close())
+
+	first, err := migrationFiles.ReadFile("migrations/0001_init.sql")
+	check(t, err)
+	with := func(second string) fstest.MapFS {
+		return fstest.MapFS{"migrations/0001_init.sql": {Data: first}, "migrations/0002_next.sql": {Data: []byte(second)}}
+	}
+	// A broken step must leave the database exactly as it was.
+	if _, err := openWith(ctx, dir, with("ALTER TABLE feeds ADD COLUMN x TEXT; SELECT nonsense;")); err == nil {
+		t.Fatal("a broken migration went through")
+	}
+	s, err = openWith(ctx, dir, with("ALTER TABLE feeds ADD COLUMN x TEXT NOT NULL DEFAULT 'new';"))
+	check(t, err)
+	defer s.Close()
+	if n := count(t, s, "SELECT count(*) FROM feeds WHERE x = 'new'"); n != 1 {
+		t.Errorf("%d upgraded feeds", n)
+	}
+	list, _, err := s.Backups()
+	check(t, err)
+	if len(list) != 2 || !strings.HasPrefix(list[0].Name, preUpgradePrefix+"1-") {
+		t.Fatalf("backups: %v", list)
+	}
+	check(t, s.Close())
+	if _, err := Open(ctx, dir); err == nil {
+		t.Fatal("the older program opened the newer database")
+	}
+	// The way back that the documentation promises.
+	_, err = Restore(ctx, dir, filepath.Join(dir, "backups", list[0].Name))
+	check(t, err)
+	if s := openDir(t, dir); len(must(s.Feeds(ctx, u.ID))) != 1 {
+		t.Error("the feed did not survive the way back")
+	}
+}
+
+func TestRefreshHasAPause(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u := newUser(t, s, "ann", true)
+	f := newFeed(t, s, u.ID, "https://a.example/", nil)
+	due := func() int { t.Helper(); return len(must(s.DueFeeds(ctx, time.Now()))) }
+	for _, id := range []int64{0, f.ID} {
+		save(t, s, f.ID, item("1", "a", time.Now()))
+		check(t, s.QueueFeeds(ctx, u.ID, id))
+		if due() != 0 {
+			t.Errorf("id %d: fetched again at once", id)
+		}
+		_, err := s.w.ExecContext(ctx, "UPDATE feeds SET last_fetch_at = last_fetch_at - 60")
+		check(t, err)
+		check(t, s.QueueFeeds(ctx, u.ID, id))
+		if due() != 1 {
+			t.Errorf("id %d: not due after a minute", id)
+		}
+	}
+	if err := s.QueueFeeds(ctx, u.ID, 999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown feed: %v", err)
+	}
+}
+
+func TestImportRepairsAndSkips(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u := newUser(t, s, "ann", true)
+	list := []opml.Outline{
+		{Children: []opml.Outline{{Title: "inside", FeedURL: "a.example/feed"}}},
+		{FeedURL: "ftp://b.example/feed"}, {FeedURL: "javascript:alert(1)"}, {FeedURL: "https://a.example/feed"},
+	}
+	for i, want := range []int{1, 0} {
+		added, skipped, err := s.ImportOutlines(ctx, u.ID, list)
+		if err != nil || added != want || added+skipped != 4 {
+			t.Errorf("run %d: %d added, %d skipped, %v", i, added, skipped, err)
+		}
+	}
+	folders, feeds := must(s.Folders(ctx, u.ID)), must(s.Feeds(ctx, u.ID))
+	if len(folders) != 1 || folders[0].Name != "Untitled" || len(feeds) != 1 || feeds[0].URL != "https://a.example/feed" {
+		t.Errorf("got %+v, %+v", folders, feeds)
 	}
 }

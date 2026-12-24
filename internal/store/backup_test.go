@@ -352,3 +352,15 @@ func TestCrashDurability(t *testing.T) {
 		check(t, s.Close())
 	}
 }
+
+func TestOldBackupsGoWhateverTheFolderIsCalled(t *testing.T) {
+	t.Parallel()
+	s := openDir(t, filepath.Join(t.TempDir(), "we[ird *? name"))
+	for range keepBackups + 2 {
+		_, err := s.Backup(ctx)
+		check(t, err)
+	}
+	if list, _, err := s.Backups(); err != nil || len(list) != keepBackups {
+		t.Errorf("%d backups, %v", len(list), err)
+	}
+}

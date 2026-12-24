@@ -186,14 +186,23 @@ func Lock(dir string) (unlock func(), err error) {
 }
 
 func prune(dir, prefix string, keep int) error {
-	names, err := filepath.Glob(filepath.Join(dir, prefix+"*.db"))
-	if err != nil || len(names) <= keep {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
 		return err
 	}
-	stamp := func(p string) string { return p[len(p)-len(stampLayout)-len(".db"):] }
+	var names []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".db") {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) <= keep {
+		return nil
+	}
+	stamp := func(name string) string { return name[max(0, len(name)-len(stampLayout)-len(".db")):] }
 	sort.Slice(names, func(i, j int) bool { return stamp(names[i]) > stamp(names[j]) })
 	for _, name := range names[keep:] {
-		err = errors.Join(err, os.Remove(name))
+		err = errors.Join(err, os.Remove(filepath.Join(dir, name)))
 	}
 	return err
 }

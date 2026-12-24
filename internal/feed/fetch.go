@@ -29,6 +29,7 @@ type Options struct {
 type Fetcher struct {
 	opts      Options
 	transport *http.Transport
+	bigFeed   chan struct{} // held while a large feed is parsed
 }
 
 func New(o Options) *Fetcher {
@@ -43,7 +44,7 @@ func New(o Options) *Fetcher {
 	}
 	o.AllowPrivate = slices.Clone(o.AllowPrivate)
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second, Control: dialControl(o.AllowPrivate)}
-	return &Fetcher{opts: o, transport: &http.Transport{
+	return &Fetcher{opts: o, bigFeed: make(chan struct{}, 1), transport: &http.Transport{
 		DialContext:         dialer.DialContext,
 		ForceAttemptHTTP2:   true,
 		DisableCompression:  true, // decompressed here so the size limit covers it
@@ -61,6 +62,16 @@ type Result struct {
 	MovedTo            string // set only if every redirect hop was 301 or 308
 	ETag, LastModified string
 	Feed               *Parsed // nil when NotModified
+}
+
+// CleanURL returns the address in the form it is stored and fetched, or
+// ErrBadURL if it cannot be one of a feed.
+func CleanURL(s string) (string, error) {
+	u, err := normalizeURL(s)
+	if err != nil {
+		return "", err
+	}
+	return u.String(), nil
 }
 
 func normalizeURL(s string) (*url.URL, error) {
@@ -182,6 +193,22 @@ func (f *Fetcher) readBody(resp *http.Response) ([]byte, error) {
 	return body, nil
 }
 
+const bigFeedBytes = 1 << 20
+
+// parse handles large feeds one at a time: parsing takes several times their
+// size in memory, which a small server cannot spare for all workers at once.
+func (f *Fetcher) parse(ctx context.Context, r *response) (*Parsed, error) {
+	if len(r.body) > bigFeedBytes {
+		select {
+		case f.bigFeed <- struct{}{}:
+			defer func() { <-f.bigFeed }()
+		case <-ctx.Done():
+			return nil, networkError(ctx.Err())
+		}
+	}
+	return parse(r.body, r.contentType, r.final)
+}
+
 func retryAfter(v string) time.Duration {
 	if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
 		return time.Duration(min(n, 7*24*3600)) * time.Second
@@ -214,7 +241,7 @@ func (f *Fetcher) Fetch(ctx context.Context, in Request) (*Result, error) {
 		}
 		return res, nil
 	}
-	res.Feed, err = parse(r.body, r.contentType, r.final)
+	res.Feed, err = f.parse(ctx, r)
 	if err != nil {
 		return nil, err
 	}

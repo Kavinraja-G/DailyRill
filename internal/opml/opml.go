@@ -10,6 +10,8 @@ import (
 
 	"golang.org/x/net/html/charset"
 	"golang.org/x/text/encoding/unicode"
+
+	"github.com/Kavinraja-G/DailyRill/internal/xmlclean"
 )
 
 const (
@@ -45,16 +47,7 @@ func Parse(r io.Reader) ([]Outline, error) {
 			return nil, errNotOPML
 		}
 	}
-	// The XML decoder rejects control characters outright.
-	clean := data[:0]
-	for _, b := range data {
-		if b >= 0x20 || b == '\t' || b == '\n' || b == '\r' {
-			clean = append(clean, b)
-		}
-	}
-	clean = bytes.TrimLeft(bytes.TrimPrefix(clean, []byte("\uFEFF")), " \t\r\n")
-
-	d := xml.NewDecoder(bytes.NewReader(clean))
+	d := xml.NewDecoder(bytes.NewReader(xmlclean.Clean(data)))
 	d.Strict = false
 	d.Entity = xml.HTMLEntity
 	d.CharsetReader = func(label string, in io.Reader) (io.Reader, error) {

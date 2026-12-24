@@ -223,7 +223,7 @@ func TestOIDCFlow(t *testing.T) {
 	if _, name := first.me(); name != "alice-2" {
 		t.Fatal("signed in as", name)
 	}
-	if u, err := e.d.Store.User(ctx, admin.ID); err != nil || u.OIDCLinked {
+	if u, err := e.d.Store.UserByName(ctx, admin.Username); err != nil || u.OIDCLinked {
 		t.Fatal("the existing account was linked:", u, err)
 	}
 	again := e.browser("")

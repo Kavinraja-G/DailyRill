@@ -29,4 +29,5 @@ For idle memory on Linux, neither calling `debug.FreeOSMemory` nor closing idle 
 ## Worth knowing
 
 - Marking many articles read works in batches of 5,000, so other changes get through in between.
+- Eight feeds of 9 MB each arriving at once raised memory use to 225 MB (macOS, resident memory). On a very small server that follows many huge feeds, set `DAILYRILL_WORKERS` to 2 or 3.
 - There is no comparison with other readers yet.

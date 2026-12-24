@@ -1,4 +1,4 @@
-import { expect, follow, PASSWORD, setUp, test, USER } from './server';
+import { expect, follow, PASSWORD, setUp, test, USER, waitAMinute } from './server';
 
 const story = (n: number) => new RegExp(`Story ${n}(?!\\d)`);
 
@@ -55,11 +55,12 @@ test('the list loads more on scroll and keeps few elements on the page', async (
 	expect(await list.getByRole('link').count()).toBeLessThan(40);
 });
 
-test('new articles are announced without moving the list', async ({ page, site }) => {
+test('new articles are announced without moving the list', async ({ page, site, data }) => {
 	await setUp(page);
 	await follow(page, site.url);
 	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
 	site.items.unshift({ title: 'Flood warning', body: '<p>Water rises.</p>', date: new Date() });
+	waitAMinute(data);
 	await page.keyboard.press('r');
 	await page.getByRole('button', { name: 'Show 1 new article' }).click();
 	await expect(page.getByRole('main').getByRole('link', { name: /Flood warning/ })).toBeVisible();
@@ -280,7 +281,7 @@ test('a menu inside settings closes before settings do', async ({ page }) => {
 	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 });
 
-test('a hidden tab lets go of its connection and catches up when shown', async ({ page, site }) => {
+test('a hidden tab lets go of its connection and catches up when shown', async ({ page, site, data }) => {
 	await setUp(page);
 	await follow(page, site.url);
 	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
@@ -291,6 +292,7 @@ test('a hidden tab lets go of its connection and catches up when shown', async (
 		}, visible);
 	await show(false);
 	site.items.unshift({ title: 'Missed story', body: '<p>Text.</p>', date: new Date() });
+	waitAMinute(data);
 	await page.request.post('/api/v1/feeds/refresh');
 	await expect
 		.poll(async () => (await (await page.request.get('/api/v1/feeds')).json()).feeds[0].unread)
@@ -310,4 +312,23 @@ test('feeds show the icon of their site, served by DailyRill itself', async ({ p
 	await expect(icon).toBeVisible();
 	await expect.poll(() => icon.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(32);
 	expect(elsewhere).toEqual([]);
+});
+
+test('live updates come back after a proxy answered with an error page', async ({ page, site, data }) => {
+	await page.clock.install();
+	let down = true;
+	await page.route('**/api/v1/events', (route) => (down ? route.fulfill({ status: 502, body: 'Bad gateway' }) : route.continue()));
+	await setUp(page);
+	await follow(page, site.url);
+	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
+	down = false;
+	const connected = page.waitForRequest('**/api/v1/events');
+	await page.clock.fastForward(11_000);
+	await connected;
+	site.items.unshift({ title: 'After the outage', body: '<p>Text.</p>', date: new Date() });
+	waitAMinute(data);
+	await page.keyboard.press('r');
+	await page.clock.runFor(1000);
+	await page.getByRole('button', { name: 'Show 1 new article' }).click();
+	await expect(page.getByRole('main').getByRole('link', { name: /After the outage/ })).toBeVisible();
 });

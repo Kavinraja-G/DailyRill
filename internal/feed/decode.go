@@ -9,6 +9,8 @@ import (
 	"golang.org/x/net/html/charset"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/unicode"
+
+	"github.com/Kavinraja-G/DailyRill/internal/xmlclean"
 )
 
 var xmlEncoding = regexp.MustCompile(`^(<\?xml\s[^>]*?)\s+encoding\s*=\s*(?:"([^"]*)"|'([^']*)')`)
@@ -49,12 +51,5 @@ func toUTF8(data []byte, contentType string) []byte {
 			data = out
 		}
 	}
-	clean := make([]byte, 0, len(data))
-	for _, b := range data {
-		if b >= 0x20 || b == '\t' || b == '\n' || b == '\r' {
-			clean = append(clean, b)
-		}
-	}
-	clean = bytes.TrimLeft(bytes.TrimPrefix(clean, []byte("\uFEFF")), " \t\r\n")
-	return xmlEncoding.ReplaceAll(clean, []byte("$1"))
+	return xmlEncoding.ReplaceAll(xmlclean.Clean(data), []byte("$1"))
 }

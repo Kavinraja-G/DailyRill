@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/opml"
 )
 
@@ -199,26 +200,36 @@ func (s *Store) DeleteFeed(ctx context.Context, userID, id int64) error {
 	})
 }
 
-// QueueFeeds makes one feed (or all, when id is 0) due now.
+// refreshPause protects websites from someone pressing refresh again and again.
+const refreshPause = time.Minute
+
+// QueueFeeds makes one feed (or all, when id is 0) due now, except those that
+// were fetched moments ago.
 func (s *Store) QueueFeeds(ctx context.Context, userID, id int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if id == 0 {
-			_, err := tx.ExecContext(ctx, "UPDATE feeds SET next_fetch_at = 0 WHERE user_id = ?", userID)
-			return err
+		if id != 0 {
+			var one int
+			if err := tx.QueryRowContext(ctx, "SELECT 1 FROM feeds WHERE id = ? AND user_id = ?", id, userID).Scan(&one); err != nil {
+				return err
+			}
 		}
-		return mustAffect(tx.ExecContext(ctx, "UPDATE feeds SET next_fetch_at = 0 WHERE id = ? AND user_id = ?", id, userID))
+		_, err := tx.ExecContext(ctx, `UPDATE feeds SET next_fetch_at = 0 WHERE user_id = ? AND ? IN (0, id)
+			AND COALESCE(last_fetch_at, 0) <= ?`, userID, id, time.Now().Add(-refreshPause).Unix())
+		return err
 	})
 }
 
-// DueFeeds returns feeds whose fetch time has come, most overdue first.
-func (s *Store) DueFeeds(ctx context.Context, now time.Time, limit int) ([]Feed, error) {
+// DueFeeds returns all feeds whose fetch time has come, most overdue first. A
+// limit would let many feeds of one slow website hide those of all others.
+func (s *Store) DueFeeds(ctx context.Context, now time.Time) ([]Feed, error) {
 	rows, err := s.r.QueryContext(ctx, "SELECT "+feedCols+`0 FROM feeds f JOIN users u ON u.id = f.user_id
-		WHERE f.next_fetch_at <= ? AND u.disabled = 0 ORDER BY f.next_fetch_at LIMIT ?`, now.Unix(), limit)
+		WHERE f.next_fetch_at <= ? AND u.disabled = 0 ORDER BY f.next_fetch_at`, now.Unix())
 	return collect(rows, err, scanFeed)
 }
 
 // ImportOutlines adds folders and feeds in one transaction, reusing folders
-// with the same name and skipping feeds the user already has.
+// with the same name. It skips feeds the user already has and addresses that
+// cannot be a feed.
 func (s *Store) ImportOutlines(ctx context.Context, userID int64, outlines []opml.Outline) (added, skipped int, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		added, skipped = 0, 0
@@ -226,21 +237,28 @@ func (s *Store) ImportOutlines(ctx context.Context, userID int64, outlines []opm
 		walk = func(list []opml.Outline, parent *int64) error {
 			for _, o := range list {
 				if o.FeedURL != "" {
+					address, err := feed.CleanURL(o.FeedURL)
+					if err != nil {
+						skipped++
+						continue
+					}
 					var exists bool
-					if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM feeds WHERE user_id = ? AND url = ?)", userID, o.FeedURL).Scan(&exists); err != nil {
+					if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM feeds WHERE user_id = ? AND url = ?)", userID, address).Scan(&exists); err != nil {
 						return err
 					}
 					if exists {
 						skipped++
 						continue
 					}
-					if _, err := insertFeed(ctx, tx, userID, o.FeedURL, o.SiteURL, o.Title, parent, 0); err != nil {
+					if _, err := insertFeed(ctx, tx, userID, address, o.SiteURL, o.Title, parent, 0); err != nil {
 						return err
 					}
 					added++
 					continue
 				}
-				var folder Folder
+				if o.Title == "" {
+					o.Title = "Untitled"
+				}
 				folder, err := scanFolder(tx.QueryRowContext(ctx,
 					"SELECT id, parent_id, name FROM folders WHERE user_id = ? AND parent_id IS ? AND name = ?", userID, parent, o.Title))
 				if errors.Is(err, ErrNotFound) {

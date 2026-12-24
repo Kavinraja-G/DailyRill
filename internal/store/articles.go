@@ -457,9 +457,11 @@ func truncate(s string, runes int) string {
 	return s
 }
 
-// PostsPerDay estimates how often a feed publishes, from its last 30 days.
-func (s *Store) PostsPerDay(ctx context.Context, feedID int64, now time.Time) (float64, error) {
-	var n int
-	err := s.r.QueryRowContext(ctx, "SELECT count(*) FROM articles WHERE feed_id = ? AND published_at > ?", feedID, now.AddDate(0, 0, -30).Unix()).Scan(&n)
-	return float64(n) / 30, err
+// PostsSince counts a feed's stored articles published after a time, and
+// returns the date of the oldest of them.
+func (s *Store) PostsSince(ctx context.Context, feedID int64, since time.Time) (n int, oldest time.Time, err error) {
+	var first int64
+	err = s.r.QueryRowContext(ctx, "SELECT count(*), COALESCE(min(published_at), 0) FROM articles WHERE feed_id = ? AND published_at > ?",
+		feedID, since.Unix()).Scan(&n, &first)
+	return n, unix(first), err
 }

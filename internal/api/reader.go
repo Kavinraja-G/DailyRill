@@ -111,22 +111,13 @@ func (s *server) createFeed(w http.ResponseWriter, r *http.Request, u store.User
 	}
 	ctx, cancel := slowFetch(r)
 	defer cancel()
-	f, err := s.Scheduler.Subscribe(ctx, u.ID, withScheme(in.URL), strings.TrimSpace(in.Title), in.FolderID)
+	f, err := s.Scheduler.Subscribe(ctx, u.ID, in.URL, strings.TrimSpace(in.Title), in.FolderID)
 	if errors.Is(err, store.ErrConflict) {
 		return &apiError{http.StatusConflict, "already_subscribed", "You already follow this feed."}
 	} else if err != nil {
 		return err
 	}
 	return writeJSON(w, http.StatusCreated, f)
-}
-
-// withScheme stores the full address when someone types "example.com/feed".
-func withScheme(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw != "" && !strings.Contains(raw, "://") {
-		return "https://" + raw
-	}
-	return raw
 }
 
 func (s *server) discoverFeeds(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -141,7 +132,7 @@ func (s *server) discoverFeeds(w http.ResponseWriter, r *http.Request, _ store.U
 	}
 	ctx, cancel := slowFetch(r)
 	defer cancel()
-	list, err := s.Fetcher.Discover(ctx, withScheme(in.URL))
+	list, err := s.Fetcher.Discover(ctx, in.URL)
 	if err != nil {
 		return &scheduler.FetchError{Err: err}
 	}

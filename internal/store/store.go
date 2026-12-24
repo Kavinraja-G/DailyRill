@@ -65,6 +65,10 @@ func fileURI(path, query string) string {
 // Open opens the database in dir, creating or upgrading it as needed.
 // An existing database is backed up before it is upgraded.
 func Open(ctx context.Context, dir string) (*Store, error) {
+	return openWith(ctx, dir, migrationFiles)
+}
+
+func openWith(ctx context.Context, dir string, migrations fs.FS) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -75,7 +79,7 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	}
 	w.SetMaxOpenConns(1)
 	s := &Store{w: w, dir: dir}
-	if err := s.migrate(ctx); err != nil {
+	if err := s.migrate(ctx, migrations); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -100,8 +104,8 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.r.QueryRowContext(ctx, "SELECT 1 FROM meta LIMIT 1").Scan(&n)
 }
 
-func (s *Store) migrate(ctx context.Context) error {
-	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
+func (s *Store) migrate(ctx context.Context, migrations fs.FS) error {
+	names, err := fs.Glob(migrations, "migrations/*.sql")
 	if err != nil {
 		return err
 	}
@@ -118,7 +122,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	for i := version; i < len(names); i++ {
-		script, err := migrationFiles.ReadFile(names[i])
+		script, err := fs.ReadFile(migrations, names[i])
 		if err != nil {
 			return err
 		}

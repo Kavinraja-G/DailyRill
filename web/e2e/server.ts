@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 export const USER = 'reader';
 export const PASSWORD = 'a long password';
@@ -26,7 +27,7 @@ export class Site {
 	}
 }
 
-export const test = base.extend<{ site: Site; server: string }>({
+export const test = base.extend<{ site: Site; data: string; server: string }>({
 	site: async ({}, use) => {
 		const site = new Site();
 		const http = createServer((req, res) => {
@@ -50,8 +51,12 @@ export const test = base.extend<{ site: Site; server: string }>({
 		http.closeAllConnections();
 		http.close();
 	},
-	server: async ({}, use) => {
+	data: async ({}, use) => {
 		const data = await mkdtemp(join(tmpdir(), 'dailyrill-e2e-'));
+		await use(data);
+		await rm(data, { recursive: true, force: true });
+	},
+	server: async ({ data }, use) => {
 		const child = spawn('../bin/dailyrill', [], {
 			env: { DAILYRILL_LISTEN: '127.0.0.1:0', DAILYRILL_DATA_DIR: data, DAILYRILL_ALLOW_PRIVATE_NETWORKS: '127.0.0.0/8' }
 		});
@@ -70,7 +75,6 @@ export const test = base.extend<{ site: Site; server: string }>({
 		const gone = new Promise((ok) => child.on('exit', ok));
 		child.kill();
 		await gone;
-		await rm(data, { recursive: true, force: true });
 	},
 	baseURL: async ({ server }, use) => use(server)
 });
@@ -88,6 +92,13 @@ export async function follow(page: Page, address: string) {
 	await page.getByLabel('Website or feed address').fill(address);
 	await page.getByRole('button', { name: 'Follow', exact: true }).click();
 	await expect(page.getByRole('dialog')).toBeHidden();
+}
+
+/** Feeds cannot be refreshed again within a minute. This makes that minute pass. */
+export function waitAMinute(data: string) {
+	const db = new DatabaseSync(join(data, 'dailyrill.db'), { timeout: 5000 });
+	db.exec('UPDATE feeds SET last_fetch_at = last_fetch_at - 60');
+	db.close();
 }
 
 export { expect };

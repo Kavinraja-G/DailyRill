@@ -120,30 +120,41 @@ export const api = {
 	},
 
 	/**
-	 * Calls back when feeds were refreshed, and once with nothing when the tab is
-	 * shown again. Hidden tabs let go of their connection: browsers allow about six
+	 * Calls back when feeds were refreshed, and once with nothing after
+	 * a gap in which some may have been missed. Hidden tabs let go of their connection: browsers allow about six
 	 * per server, so a few forgotten tabs would otherwise block all others.
+	 *
+	 * Browsers reconnect by themselves, but not after an error page, which is what
+	 * a proxy sends while the server restarts. That case is handled here.
 	 */
 	onFeedUpdated(fn: (e?: { feed_id: number; new_articles: number }) => void): () => void {
 		let source: EventSource | undefined;
+		let retry = 0;
 		const connect = () => {
-			source = new EventSource(base() + '/events', { withCredentials: true });
-			source.addEventListener('feed.updated', (e) => fn(JSON.parse(e.data)));
+			const s = (source = new EventSource(base() + '/events', { withCredentials: true }));
+			s.addEventListener('feed.updated', (e) => fn(JSON.parse(e.data)));
+			s.addEventListener('error', () => {
+				if (s.readyState === EventSource.CLOSED && s === source) retry = window.setTimeout(resume, 10_000);
+			});
+		};
+		const resume = () => {
+			connect();
+			fn();
+		};
+		const disconnect = () => {
+			clearTimeout(retry);
+			source?.close();
+			source = undefined;
 		};
 		const onvisibility = () => {
-			if (document.hidden) {
-				source?.close();
-				source = undefined;
-			} else if (!source) {
-				connect();
-				fn();
-			}
+			if (document.hidden) disconnect();
+			else if (!source) resume();
 		};
 		if (!document.hidden) connect();
 		document.addEventListener('visibilitychange', onvisibility);
 		return () => {
 			document.removeEventListener('visibilitychange', onvisibility);
-			source?.close();
+			disconnect();
 		};
 	}
 };

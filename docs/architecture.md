@@ -33,6 +33,7 @@ flowchart LR
 | `internal/auth` | Password hashing, tokens, login throttling, the OIDC exchange | HTTP handlers, the database |
 | `internal/events` | Tells other parts what happened | Who listens |
 | `internal/opml` | Reads and writes OPML | |
+| `internal/xmlclean` | Repairs common faults in XML files, for feeds and OPML | |
 | `web` | The Svelte app, embedded into the program | |
 
 `api/openapi.yaml` is the contract between server and clients. A test compares it with the server's routes, and the web app's types are generated from it.
@@ -41,10 +42,10 @@ flowchart LR
 
 1. The scheduler asks the store which feeds are due. It runs up to 8 fetches at once (`DAILYRILL_WORKERS`) and at most 2 per website.
 2. `feed.Fetch` sends a conditional request, so an unchanged feed costs one small "304 Not Modified" answer.
-3. The response is limited to 10 MB, converted to UTF-8, parsed, and its HTML sanitised. Only sanitised HTML is ever stored.
+3. The response is limited to 10 MB, converted to UTF-8, parsed, and its HTML sanitised. Only sanitised HTML is ever stored. Feeds over 1 MB are parsed one at a time, because that takes several times their size in memory.
 4. `store.SaveFetch` compares each item with what it has. New items are added. Items the publisher edited are updated and stay read or starred.
-5. The scheduler sets the next fetch: about twice per expected post, between 15 minutes and 6 hours. After errors it waits 30 minutes, then doubles up to a day, and respects `Retry-After`.
-6. A `feed.updated` event reaches the user's open browsers, which reload their counts and offer the new articles. Hidden tabs drop this connection and catch up when shown, because browsers allow only about six per server over plain HTTP.
+5. The scheduler sets the next fetch: about twice per expected post, between 15 minutes and 6 hours. The pace comes from the dates in the feed itself as well as from stored articles, so a new busy feed is checked often from the start. After errors it waits 30 minutes, then doubles up to a day, and respects `Retry-After`.
+6. A `feed.updated` event reaches the user's open browsers, which reload their counts and offer the new articles. If a proxy answers with an error page while the server restarts, the app connects again after 10 seconds. Hidden tabs drop this connection and catch up when shown, because browsers allow only about six per server over plain HTTP.
 
 Icons take their own path beside this, so a slow site never delays articles. After a feed loads, the scheduler looks up its website's icon (`feed.Icon`) and stores it. It looks again after 30 days, or after 7 if the site had none.
 

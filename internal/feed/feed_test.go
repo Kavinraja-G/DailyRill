@@ -423,3 +423,26 @@ func FuzzSanitise(f *testing.F) {
 		plain(s)
 	})
 }
+
+func TestLargeFeedsAreParsedOneAtATime(t *testing.T) {
+	t.Parallel()
+	const head, tail = `<rss version="2.0"><channel><title>T</title><item><title>x</title><description>`, `</description></item></channel></rss>`
+	big := static(t, "text/xml", []byte(head+strings.Repeat("word ", bigFeedBytes/5)+tail))
+	small := static(t, "text/xml", []byte(head+"word"+tail))
+	f := newFetcher()
+	f.bigFeed <- struct{}{} // as if another one were being parsed
+	if _, err := f.Fetch(context.Background(), Request{URL: small.URL}); err != nil {
+		t.Errorf("a small feed had to wait: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := f.Fetch(ctx, Request{URL: big.URL}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a large feed did not wait: %v", err)
+	}
+	<-f.bigFeed
+	for range 2 { // and it gives the slot back
+		if _, err := f.Fetch(context.Background(), Request{URL: big.URL}); err != nil {
+			t.Error(err)
+		}
+	}
+}

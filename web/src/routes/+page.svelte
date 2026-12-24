@@ -191,18 +191,6 @@
 			action();
 		}
 	}
-
-	async function importFile(e: Event) {
-		const file = (e.currentTarget as HTMLInputElement).files?.[0];
-		if (!file) return;
-		try {
-			const { added } = await api.importOPML(file);
-			toasts.show(`Added ${added} feeds. Articles arrive as each one loads.`);
-			await library.load();
-		} catch (e) {
-			toasts.error(e);
-		}
-	}
 </script>
 
 <svelte:window {onkeydown} />
@@ -314,7 +302,7 @@
 						<p class="mt-2 text-ink-soft">Paste the address of a blog, news site or YouTube channel. Moving from another reader? Import the OPML file it exports.</p>
 						<div class="mt-6 flex flex-wrap gap-2">
 							<button class="btn btn-main" onclick={() => (dialog = 'add')}>Follow a site</button>
-							<label class="btn cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-water">Import OPML<input type="file" accept=".opml,.xml,text/xml" class="sr-only" onchange={importFile} /></label>
+							<label class="btn cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-water">Import OPML<input type="file" accept=".opml,.xml,text/xml" class="sr-only" onchange={(e) => library.importFrom(e.currentTarget).catch(toasts.error)} /></label>
 						</div>
 					{:else if unreadOnly}
 						<p class="text-xl font-bold">You've read everything here.</p>

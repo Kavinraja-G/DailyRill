@@ -8,6 +8,7 @@ IMAGE ?= dailyrill
 SHA256 := $(shell command -v sha256sum >/dev/null && echo sha256sum || echo shasum -a 256)
 # WEB=0 leaves the web app out of what is built (a previous build stays in).
 WEB ?= 1
+WEB_DEPS := $(if $(filter 0,$(WEB)),,web/node_modules)
 BENCH_FLAGS ?=
 
 .DEFAULT_GOAL := build
@@ -15,10 +16,15 @@ BENCH_FLAGS ?=
 
 build: web bin ## Build the web app and bin/dailyrill (default)
 
-web: ## Build the web app into web/dist/app (needs Node)
+web: $(WEB_DEPS) ## Build the web app into web/dist/app (needs Node)
 ifneq ($(WEB),0)
-	cd web && npm ci && npm run build
+	cd web && npm run build
 endif
+
+# Reinstalled only when the list of packages changes.
+web/node_modules: web/package.json web/package-lock.json
+	cd web && npm ci
+	@touch $@
 
 bin: ## Build bin/dailyrill with whatever web app is already built
 	$(BUILD) -o bin/dailyrill ./cmd/dailyrill
@@ -30,18 +36,18 @@ dev: ## How to work on the server and web app together
 	@echo "Terminal 1:  go run ./cmd/dailyrill          (API on :8080)"
 	@echo "Terminal 2:  cd web && npm ci && npm run dev  (web app with live reload)"
 
-test: ## Go tests with the race detector, then web tests
+test: $(WEB_DEPS) ## Go tests with the race detector, then web tests
 	CGO_ENABLED=1 go test -race $(PKGS)
 ifneq ($(WEB),0)
-	cd web && npm ci && npm run test
+	cd web && npm run test
 endif
 
-check: ## gofmt, go vet and the web type check
+check: $(WEB_DEPS) ## gofmt, go vet and the web type check
 	@unformatted=$$(gofmt -l cmd internal bench web/*.go); \
 	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
 	go vet $(PKGS)
 ifneq ($(WEB),0)
-	cd web && npm ci && npm run check
+	cd web && npm run check
 endif
 
 e2e: build ## Browser tests against the built binary

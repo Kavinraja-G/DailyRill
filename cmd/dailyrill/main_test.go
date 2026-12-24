@@ -68,7 +68,7 @@ func TestResetPassword(t *testing.T) {
 		}
 		stdin(t, c.input)
 		err := run(ctx, "reset-password", c.args)
-		u, uerr := st.User(ctx, bob.ID)
+		u, uerr := st.UserByName(ctx, bob.Username)
 		if uerr != nil {
 			t.Fatal(uerr)
 		}

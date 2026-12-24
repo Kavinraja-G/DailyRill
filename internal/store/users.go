@@ -40,10 +40,6 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	return collect(rows, err, scanUser)
 }
 
-func (s *Store) User(ctx context.Context, id int64) (User, error) {
-	return scanUser(s.r.QueryRowContext(ctx, "SELECT "+userCols+" FROM users u WHERE u.id = ?", id))
-}
-
 func (s *Store) UserByName(ctx context.Context, name string) (User, error) {
 	return scanUser(s.r.QueryRowContext(ctx, "SELECT "+userCols+" FROM users u WHERE u.username = ?", name))
 }
