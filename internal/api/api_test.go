@@ -1,0 +1,178 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fields checks that an object has exactly these keys, no more and no fewer.
+func fields(t *testing.T, what, body string, want string) map[string]json.RawMessage {
+	t.Helper()
+	m := decode[map[string]json.RawMessage](t, body)
+	got := strings.Join(slices.Sorted(maps.Keys(m)), " ")
+	if w := strings.Join(slices.Sorted(slices.Values(strings.Fields(want))), " "); got != w {
+		t.Errorf("%s: fields %q, want %q", what, got, w)
+	}
+	return m
+}
+
+func first(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	list := decode[[]json.RawMessage](t, string(raw))
+	if len(list) == 0 {
+		t.Fatal("empty list")
+	}
+	return string(list[0])
+}
+
+// The field lists are those each schema in openapi.yaml requires.
+func TestResponseShapes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	site := feedSite(t)
+	const (
+		user    = "id username is_admin disabled has_password oidc_linked created_at"
+		folder  = "id parent_id name"
+		feedF   = "id folder_id url site_url title custom_title unread last_fetch_at next_fetch_at last_error"
+		article = "id feed_id url title author excerpt image_url published_at read starred"
+		status  = "version setup_required password_login oidc"
+	)
+	m := fields(t, "status", e.call("", "GET", "/status", "", 200), status)
+	if string(m["oidc"]) != "null" || string(m["setup_required"]) != "true" {
+		t.Error("status", m)
+	}
+	_, token := e.user("root", true)
+	fields(t, "me", e.call(token, "GET", "/me", "", 200), user)
+	created := e.call(token, "POST", "/users", `{"username":"new","password":"long enough password"}`, 201)
+	fields(t, "create user", created, user)
+	id := decode[struct{ ID int64 }](t, created).ID
+	fields(t, "update user", e.call(token, "PATCH", fmt.Sprintf("/users/%d", id), `{"is_admin":true}`, 200), user)
+	fields(t, "users", first(t, fields(t, "user list", e.call(token, "GET", "/users", "", 200), "users")["users"]), user)
+	fields(t, "login", e.call("", "POST", "/session", `{"username":"new","password":"long enough password"}`, 200), user)
+	e.call(token, "DELETE", fmt.Sprintf("/users/%d", id), "", 204)
+
+	for _, path := range []string{"/folders", "/feeds", "/articles", "/changes"} {
+		if body := e.call(token, "GET", path, "", 200); strings.Contains(body, ":null") && !strings.Contains(body, `"next_cursor":null`) {
+			t.Errorf("empty %s: %s", path, body)
+		}
+	}
+	f := e.call(token, "POST", "/folders", `{"name":" News "}`, 201)
+	fields(t, "create folder", f, folder)
+	folderID := decode[struct{ ID int64 }](t, f).ID
+	fields(t, "update folder", e.call(token, "PATCH", fmt.Sprintf("/folders/%d", folderID), `{"name":"n"}`, 200), folder)
+	fields(t, "folders", first(t, fields(t, "folder list", e.call(token, "GET", "/folders", "", 200), "folders")["folders"]), folder)
+
+	created = e.call(token, "POST", "/feeds", fmt.Sprintf(`{"url":%q,"folder_id":%d}`, site+"/feed", folderID), 201)
+	fields(t, "create feed", created, feedF)
+	feedID := decode[struct{ ID int64 }](t, created).ID
+	fields(t, "update feed", e.call(token, "PATCH", fmt.Sprintf("/feeds/%d", feedID), `{"title":"Mine"}`, 200), feedF)
+	fields(t, "feeds", first(t, fields(t, "feed list", e.call(token, "GET", "/feeds", "", 200), "feeds")["feeds"]), feedF)
+
+	page := fields(t, "articles", e.call(token, "GET", "/articles", "", 200), "articles next_cursor max_id")
+	fields(t, "article", first(t, page["articles"]), article)
+	articleID := e.articles(token, "").Articles[0].ID
+	fields(t, "article detail", e.call(token, "GET", fmt.Sprintf("/articles/%d", articleID), "", 200), article+" content")
+	fields(t, "mark read", e.call(token, "POST", "/articles/mark-read", `{"max_id":99}`, 200), "marked")
+	changes := fields(t, "changes", e.call(token, "GET", "/changes", "", 200), "articles deleted_feed_ids cursor has_more")
+	fields(t, "changed article", first(t, changes["articles"]), article)
+
+	found := fields(t, "discover", e.call(token, "POST", "/feeds/discover", `{"url":"`+site+`"}`, 200), "candidates")
+	fields(t, "candidate", first(t, found["candidates"]), "url title")
+	fields(t, "import", e.call(token, "POST", "/opml", `<opml><body><outline text="a" xmlUrl="https://a.example/"/></body></opml>`, 200), "added skipped")
+	if body := e.call(token, "GET", "/opml", "", 200); !strings.Contains(body, `text="Mine"`) || !strings.Contains(body, "https://a.example/") {
+		t.Error("export:", body)
+	}
+	backups := fields(t, "create backup", e.call(token, "POST", "/admin/backups", "", 201), "backups last_error")
+	fields(t, "backup", first(t, backups["backups"]), "name size created_at")
+	fields(t, "backups", e.call(token, "GET", "/admin/backups", "", 200), "backups last_error")
+
+	e.call(token, "POST", fmt.Sprintf("/feeds/%d/refresh", feedID), "", 202)
+	e.call(token, "DELETE", fmt.Sprintf("/feeds/%d", feedID), "", 204)
+	e.call(token, "DELETE", fmt.Sprintf("/folders/%d", folderID), "", 204)
+
+	errorBody := fields(t, "error", e.call(token, "GET", "/nothing", "", 404), "error")
+	fields(t, "error detail", string(errorBody["error"]), "code message")
+}
+
+func TestErrors(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	site := feedSite(t)
+	me, token := e.user("root", true)
+	a := decode[struct{ ID int64 }](t, e.call(token, "POST", "/folders", `{"name":"a"}`, 201)).ID
+	e.call(token, "POST", "/feeds", `{"url":"`+site+`/feed"}`, 201)
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+		code               string
+	}{
+		{"POST", "/feeds", `{"url":"` + site + `/feed"}`, 409, "already_subscribed"},
+		{"POST", "/feeds", `{"url":"` + site + `/gone"}`, 422, "feed_unavailable"},
+		{"POST", "/feeds/discover", `{"url":"` + site + `/gone"}`, 422, "feed_unavailable"},
+		{"PATCH", fmt.Sprintf("/folders/%d", a), fmt.Sprintf(`{"parent_id":%d}`, a), 409, "folder_cycle"},
+		{"POST", "/folders", `{"name":"  "}`, 400, "bad_request"},
+		{"POST", "/folders", `{"name":"x","extra":1}`, 400, "bad_request"},
+		{"POST", "/folders", `not json`, 400, "bad_request"},
+		{"PATCH", "/folders/abc", `{}`, 404, "not_found"},
+		{"POST", "/feeds/0/refresh", ``, 404, "not_found"},
+		{"GET", "/articles?limit=0", ``, 400, "bad_request"},
+		{"GET", "/articles?feed_id=-1", ``, 400, "bad_request"},
+		{"GET", "/articles?unread=maybe", ``, 400, "bad_request"},
+		{"GET", "/articles?order=random", ``, 400, "bad_request"},
+		{"GET", "/articles?cursor=zz", ``, 400, "bad_cursor"},
+		{"GET", "/articles?q=" + strings.Repeat("a", 201), ``, 400, "bad_request"},
+		{"GET", "/changes?limit=x", ``, 400, "bad_request"},
+		{"POST", "/articles/mark-read", `{}`, 400, "bad_request"},
+		{"POST", "/users", `{"username":"ROOT","password":"long enough password"}`, 409, "already_exists"},
+		{"POST", "/users", `{"username":"x","password":"short"}`, 400, "bad_request"},
+		{"PATCH", fmt.Sprintf("/users/%d", me.ID), `{"disabled":true}`, 409, "last_admin"},
+		{"DELETE", fmt.Sprintf("/users/%d", me.ID), ``, 409, "last_admin"},
+		{"PATCH", fmt.Sprintf("/users/%d", me.ID), `{"password":"long enough password"}`, 400, "bad_request"},
+		{"DELETE", "/users/999", ``, 404, "not_found"},
+		{"PUT", "/me/password", `{"current_password":"wrong","new_password":"another long one"}`, 403, "wrong_password"},
+		{"POST", "/opml", `<html/>`, 400, "bad_request"},
+		{"POST", "/opml", `<opml><body>` + strings.Repeat(" ", maxOPML) + `</body></opml>`, 413, "too_large"},
+		{"POST", "/folders", `{"name":"` + strings.Repeat("a", 70<<10) + `"}`, 400, "bad_request"},
+		{"GET", "/auth/oidc/start", ``, 404, "not_found"},
+		{"GET", "/auth/oidc/callback", ``, 404, "not_found"},
+	} {
+		body := e.call(token, c.method, c.path, c.body, c.status)
+		if !strings.Contains(body, `"code":"`+c.code+`"`) {
+			t.Errorf("%s %s: %s", c.method, c.path, body)
+		}
+	}
+	// The size limit, not the name limit, must be what stopped the large body.
+	if body := e.call(token, "POST", "/folders", `{"name":"`+strings.Repeat("a", 70<<10)+`"}`, 400); !strings.Contains(body, "too large") {
+		t.Error(body)
+	}
+}
+
+// Marking up to max_id covers everything the list could have shown, including an
+// old-dated article with a high id, but nothing that arrived afterwards.
+func TestMarkReadUpToListMaxID(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	u, token := e.user("root", true)
+	if got := e.articles(token, "").MaxID; got != 0 {
+		t.Fatal("max_id of an empty server:", got)
+	}
+	f, err := e.d.Store.CreateFeed(ctx, u.ID, "https://a.example/", "", nil)
+	e.check(err)
+	e.save(f.ID, item("new", time.Now()))
+	e.save(f.ID, item("old-dated", time.Now().AddDate(-5, 0, 0)))
+	page := e.articles(token, "?limit=1")
+	if len(page.Articles) != 1 || page.Articles[0].Title != "new" || page.MaxID <= page.Articles[0].ID {
+		t.Fatalf("page %+v", page)
+	}
+	e.save(f.ID, item("later", time.Now().AddDate(-10, 0, 0)))
+	body := e.call(token, "POST", "/articles/mark-read", fmt.Sprintf(`{"max_id":%d}`, page.MaxID), 200)
+	unread := e.articles(token, "?unread=true").Articles
+	if !strings.Contains(body, `"marked":2`) || len(unread) != 1 || unread[0].Title != "later" {
+		t.Errorf("%s, unread %+v", body, unread)
+	}
+}

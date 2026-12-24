@@ -1,0 +1,510 @@
+openapi: 3.1.0
+info:
+  title: DailyRill API
+  version: 1.0.0
+  description: |
+    The one API every DailyRill client uses, including the bundled web app.
+
+    Browsers authenticate with the `dailyrill_session` cookie. State-changing
+    requests from another origin are rejected. All times are RFC 3339 in UTC.
+    Lists are paged with opaque cursors: pass `next_cursor` back unchanged.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      summary: Server state needed before login
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Status" } } } }
+  /setup:
+    post:
+      operationId: setup
+      summary: Create the first admin account; works only while there are no users
+      security: []
+      requestBody: { $ref: "#/components/requestBodies/Credentials" }
+      responses:
+        "201": { $ref: "#/components/responses/User" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /session:
+    post:
+      operationId: login
+      summary: Log in with a username and password
+      security: []
+      requestBody: { $ref: "#/components/requestBodies/Credentials" }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: logout
+      summary: Log out of this browser
+      responses:
+        "204": { description: Logged out }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/oidc/start:
+    get:
+      operationId: oidcStart
+      summary: Redirect the browser to the identity provider
+      security: []
+      parameters:
+        - { name: link, in: query, description: "Set to 1 while logged in to connect the provider to the current account", schema: { type: string, enum: ["1"] } }
+      responses:
+        "303": { description: Redirect to the identity provider }
+  /auth/oidc/callback:
+    get:
+      operationId: oidcCallback
+      summary: Return address for the identity provider; redirects back into the app
+      security: []
+      parameters:
+        - { name: state, in: query, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "303": { description: "Redirect to `/`, or to `/login?error=<code>` on failure" }
+  /me:
+    get:
+      operationId: getMe
+      summary: The logged-in user
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/password:
+    put:
+      operationId: changePassword
+      summary: Change your password and log out every other session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_password]
+              properties:
+                current_password: { type: string, description: Required if the account already has a password }
+                new_password: { type: string, minLength: 10, maxLength: 256 }
+      responses:
+        "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      operationId: listUsers
+      summary: List accounts (admin)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [users], properties: { users: { type: array, items: { $ref: "#/components/schemas/User" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createUser
+      summary: Create an account (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 64 }
+                password: { type: string, minLength: 10, maxLength: 256 }
+                is_admin: { type: boolean, default: false }
+      responses:
+        "201": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    patch:
+      operationId: updateUser
+      summary: Change an account (admin). The last active admin cannot be demoted or disabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string, minLength: 10, maxLength: 256 }
+                is_admin: { type: boolean }
+                disabled: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteUser
+      summary: Delete an account with all its feeds and articles (admin)
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /folders:
+    get:
+      operationId: listFolders
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [folders], properties: { folders: { type: array, items: { $ref: "#/components/schemas/Folder" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createFolder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                parent_id: { type: [integer, "null"], format: int64 }
+      responses:
+        "201": { $ref: "#/components/responses/Folder" }
+        default: { $ref: "#/components/responses/Error" }
+  /folders/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    patch:
+      operationId: updateFolder
+      summary: Rename or move a folder. A null parent_id moves it to the top level
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                parent_id: { type: [integer, "null"], format: int64 }
+      responses:
+        "200": { $ref: "#/components/responses/Folder" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteFolder
+      summary: Delete a folder; its feeds and subfolders move up one level
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /feeds:
+    get:
+      operationId: listFeeds
+      summary: All feeds with unread counts
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [feeds], properties: { feeds: { type: array, items: { $ref: "#/components/schemas/Feed" } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createFeed
+      summary: Subscribe to a feed URL; the first fetch happens before the response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, maxLength: 2048 }
+                title: { type: string, maxLength: 300 }
+                folder_id: { type: [integer, "null"], format: int64 }
+      responses:
+        "201": { $ref: "#/components/responses/Feed" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /feeds/discover:
+    post:
+      operationId: discoverFeeds
+      summary: Find the feeds a website offers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [url], properties: { url: { type: string, maxLength: 2048 } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [candidates]
+                properties:
+                  candidates:
+                    type: array
+                    items:
+                      type: object
+                      required: [url, title]
+                      properties: { url: { type: string }, title: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+  /feeds/refresh:
+    post:
+      operationId: refreshAllFeeds
+      summary: Queue every feed for refresh now
+      responses:
+        "202": { description: Queued }
+        default: { $ref: "#/components/responses/Error" }
+  /feeds/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    patch:
+      operationId: updateFeed
+      summary: Rename or move a feed. An empty title restores the feed's own title
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 300 }
+                folder_id: { type: [integer, "null"], format: int64 }
+      responses:
+        "200": { $ref: "#/components/responses/Feed" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteFeed
+      summary: Unsubscribe and delete the feed's articles
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /feeds/{id}/refresh:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    post:
+      operationId: refreshFeed
+      summary: Queue one feed for refresh now
+      responses:
+        "202": { description: Queued }
+        default: { $ref: "#/components/responses/Error" }
+  /articles:
+    get:
+      operationId: listArticles
+      summary: List or search articles, without their full content
+      parameters:
+        - { name: feed_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: folder_id, in: query, description: Includes subfolders, schema: { type: integer, format: int64 } }
+        - { name: unread, in: query, schema: { type: boolean } }
+        - { name: starred, in: query, schema: { type: boolean } }
+        - { name: q, in: query, description: Full-text search, schema: { type: string, maxLength: 200 } }
+        - { name: order, in: query, schema: { type: string, enum: [newest, oldest], default: newest } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [articles, next_cursor, max_id]
+                properties:
+                  max_id: { type: integer, format: int64, description: "The newest article id that existed when this page was read; pass it to mark-read" }
+                  articles: { type: array, items: { $ref: "#/components/schemas/Article" } }
+                  next_cursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /articles/mark-read:
+    post:
+      operationId: markRead
+      summary: Mark many articles read
+      description: |
+        Send the `max_id` that came with the first page of the list, so articles that
+        arrived since then stay unread. Without feed_id or folder_id it covers everything.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [max_id]
+              properties:
+                max_id: { type: integer, format: int64 }
+                feed_id: { type: integer, format: int64 }
+                folder_id: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [marked], properties: { marked: { type: integer } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /articles/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      operationId: getArticle
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/ArticleDetail" } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateArticle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { read: { type: boolean }, starred: { type: boolean } }
+      responses:
+        "204": { description: Updated }
+        default: { $ref: "#/components/responses/Error" }
+  /changes:
+    get:
+      operationId: getChanges
+      summary: Everything that changed since a cursor, for clients that sync offline
+      description: Start without a cursor, then store the returned one. Fetch again at once while has_more is true. Reload folders and feeds separately; they are small.
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [articles, deleted_feed_ids, cursor, has_more]
+                properties:
+                  articles: { type: array, items: { $ref: "#/components/schemas/Article" } }
+                  deleted_feed_ids: { type: array, description: Drop these feeds and their articles, items: { type: integer, format: int64 } }
+                  cursor: { type: string }
+                  has_more: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /opml:
+    get:
+      operationId: exportOpml
+      responses:
+        "200": { description: OPML file, content: { text/x-opml: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: importOpml
+      summary: Import an OPML file (up to 5 MB); existing feeds are skipped
+      requestBody:
+        required: true
+        content: { text/x-opml: { schema: { type: string } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [added, skipped], properties: { added: { type: integer }, skipped: { type: integer } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /events:
+    get:
+      operationId: streamEvents
+      summary: Server-sent events telling the client what to reload
+      responses:
+        "200": { description: "Events named `feed.updated` with data `{feed_id, new_articles}`", content: { text/event-stream: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /admin/backups:
+    get:
+      operationId: listBackups
+      summary: Backups on disk and the result of the latest run (admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Backups" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createBackup
+      summary: Make a verified backup now (admin)
+      responses:
+        "201": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Backups" } } } }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: dailyrill_session }
+  parameters:
+    ID: { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+  requestBodies:
+    Credentials:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [username, password]
+            properties: { username: { type: string, maxLength: 64 }, password: { type: string, maxLength: 256 } }
+  responses:
+    Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    User: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+    Folder: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Folder" } } } }
+    Feed: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Feed" } } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, description: Stable, for programs }
+            message: { type: string, description: Plain English, safe to show }
+    Status:
+      type: object
+      required: [version, setup_required, password_login, oidc]
+      properties:
+        version: { type: string }
+        setup_required: { type: boolean }
+        password_login: { type: boolean }
+        oidc: { type: [object, "null"], required: [name], properties: { name: { type: string } } }
+    User:
+      type: object
+      required: [id, username, is_admin, disabled, has_password, oidc_linked, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        is_admin: { type: boolean }
+        disabled: { type: boolean }
+        has_password: { type: boolean }
+        oidc_linked: { type: boolean }
+        created_at: { type: string, format: date-time }
+    Folder:
+      type: object
+      required: [id, parent_id, name]
+      properties:
+        id: { type: integer, format: int64 }
+        parent_id: { type: [integer, "null"], format: int64 }
+        name: { type: string }
+    Feed:
+      type: object
+      required: [id, folder_id, url, site_url, title, custom_title, unread, last_fetch_at, next_fetch_at, last_error]
+      properties:
+        id: { type: integer, format: int64 }
+        folder_id: { type: [integer, "null"], format: int64 }
+        url: { type: string }
+        site_url: { type: string }
+        title: { type: string, description: The custom title if set, otherwise the feed's own }
+        custom_title: { type: string }
+        unread: { type: integer }
+        last_fetch_at: { type: [string, "null"], format: date-time }
+        next_fetch_at: { type: string, format: date-time }
+        last_error: { type: string, description: Empty when the last fetch worked }
+    Article:
+      type: object
+      required: [id, feed_id, url, title, author, excerpt, image_url, published_at, read, starred]
+      properties:
+        id: { type: integer, format: int64 }
+        feed_id: { type: integer, format: int64 }
+        url: { type: string }
+        title: { type: string }
+        author: { type: string }
+        excerpt: { type: string }
+        image_url: { type: string }
+        published_at: { type: string, format: date-time }
+        read: { type: boolean }
+        starred: { type: boolean }
+    ArticleDetail:
+      allOf:
+        - $ref: "#/components/schemas/Article"
+        - type: object
+          required: [content]
+          properties: { content: { type: string, description: Sanitised HTML } }
+    Backups:
+      type: object
+      required: [backups, last_error]
+      properties:
+        last_error: { type: string, description: Empty when the latest backup passed its integrity check }
+        backups:
+          type: array
+          items:
+            type: object
+            required: [name, size, created_at]
+            properties: { name: { type: string }, size: { type: integer, format: int64 }, created_at: { type: string, format: date-time } }

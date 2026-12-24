@@ -1,0 +1,78 @@
+# Architecture
+
+DailyRill is one Go program. It serves the web app and an HTTP API, fetches feeds in the background, and keeps everything in one SQLite database.
+
+```mermaid
+flowchart LR
+  web[Web app] -->|/api/v1| api
+  later[Later: desktop and mobile apps] -.->|/api/v1| api
+  subgraph program [dailyrill]
+    api[internal/api] --> store[internal/store]
+    api --> scheduler[internal/scheduler]
+    scheduler --> feed[internal/feed]
+    scheduler --> store
+    scheduler -->|events| events[internal/events]
+    events -->|live updates| api
+    api --> auth[internal/auth]
+  end
+  store --> db[(SQLite)]
+  feed --> sites[Websites]
+  auth --> idp[OIDC provider]
+```
+
+## Packages
+
+| Package | Job | Knows nothing about |
+|---|---|---|
+| `cmd/dailyrill` | Commands, start-up, shutdown, daily backups | |
+| `internal/config` | Reads and checks environment variables | |
+| `internal/api` | HTTP: routes, sessions, permissions, serving the web app | SQL |
+| `internal/store` | All SQL, migrations, backups | HTTP |
+| `internal/scheduler` | Which feed to fetch when; saving results | HTTP, SQL |
+| `internal/feed` | Download, parse and sanitise one feed; find a site's feeds | The database |
+| `internal/auth` | Password hashing, tokens, login throttling, the OIDC exchange | HTTP handlers, the database |
+| `internal/events` | Tells other parts what happened | Who listens |
+| `internal/opml` | Reads and writes OPML | |
+| `web` | The Svelte app, embedded into the program | |
+
+`api/openapi.yaml` is the contract between server and clients. A test compares it with the server's routes, and the web app's types are generated from it.
+
+## How an article arrives
+
+1. The scheduler asks the store which feeds are due. It runs up to 8 fetches at once (`DAILYRILL_WORKERS`) and at most 2 per website.
+2. `feed.Fetch` sends a conditional request, so an unchanged feed costs one small "304 Not Modified" answer.
+3. The response is limited to 10 MB, converted to UTF-8, parsed, and its HTML sanitised. Only sanitised HTML is ever stored.
+4. `store.SaveFetch` compares each item with what it has. New items are added. Items the publisher edited are updated and stay read or starred.
+5. The scheduler sets the next fetch: about twice per expected post, between 15 minutes and 6 hours. After errors it waits 30 minutes, then doubles up to a day, and respects `Retry-After`.
+6. A `feed.updated` event reaches the user's open browsers, which reload their counts and offer the new articles.
+
+## How a request is handled
+
+`internal/api/server.go` lists every route in one place and marks it `public`, `user` or `admin`. The wrapper loads the user from the session before the handler runs. Handlers pass the user's id to every store method, and each query filters by it. A test calls every route as the wrong user to make sure of that.
+
+## The web app
+
+A SvelteKit app built to static files. There is no server-side JavaScript.
+
+| File in `web/src/lib` | Job |
+|---|---|
+| `api.ts` | The only module that talks to the server |
+| `platform.ts` | The only module for features that differ between a browser and a future app: storage, sharing, saving files, the server's address |
+| `session`, `library`, `stream` (`.svelte.ts`) | State: who is logged in, folders and feeds, the current article list |
+| `rows.ts` | Row positions for the virtual list, and the stream drawing beside it |
+
+The address bar holds what is on screen (`/?feed=3&article=9`), so the back button, reloads and bookmarks work.
+
+Lists of any length stay fast because only visible rows exist on the page. Row heights are fixed, so nothing has to be measured.
+
+## Where to extend it
+
+| To add | Do this |
+|---|---|
+| A desktop or mobile app | Wrap the web app, and give `platform.ts` native versions. Accept a token beside the cookie in `currentUser` (`internal/api/account.go`); sessions are already plain tokens. |
+| Another client API, such as Google Reader | Add a package beside `internal/api` that calls the same store methods |
+| Webhooks or plugins | Subscribe to `internal/events`. It only sends events per user today; add a way to subscribe to all |
+| Postgres | Turn `store.Store`'s methods into an interface and add a second implementation. Search and backups need their own version |
+| Another way to log in | Verify the person, then call `startSession`, as the password and OIDC handlers do |
+
+We add an interface when a second implementation arrives, not before.

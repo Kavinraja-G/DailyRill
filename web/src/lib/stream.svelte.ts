@@ -1,0 +1,103 @@
+import { api, type Article, type ArticleFilter } from './api';
+import { library } from './library.svelte';
+import { toasts } from './toast.svelte';
+
+const PAGE = 60;
+
+/** The list of articles on screen. */
+class Stream {
+	articles = $state<Article[]>([]);
+	loading = $state(false);
+	loaded = $state(false);
+	failed = $state('');
+	/** Articles that arrived after the list was loaded. */
+	waiting = $state(0);
+	#filter: ArticleFilter = {};
+	#next = $state<string | null>(null);
+	#maxID = 0;
+	#request?: AbortController;
+
+	get more() {
+		return this.#next !== null;
+	}
+
+	async open(filter: ArticleFilter) {
+		this.#filter = filter;
+		this.articles = [];
+		this.loaded = false;
+		await this.reload();
+	}
+
+	async reload() {
+		this.#next = null;
+		this.waiting = 0;
+		await this.#load(true);
+	}
+
+	async loadMore() {
+		if (!this.loading && this.#next !== null) await this.#load(false);
+	}
+
+	async #load(fresh: boolean) {
+		this.#request?.abort();
+		const request = (this.#request = new AbortController());
+		this.loading = true;
+		this.failed = '';
+		try {
+			const page = await api.articles(
+				{ ...this.#filter, limit: PAGE, cursor: fresh ? undefined : (this.#next ?? undefined) },
+				request.signal
+			);
+			if (this.#request !== request) return;
+			if (fresh) {
+				this.articles = page.articles;
+				this.#maxID = page.max_id;
+			} else {
+				this.articles.push(...page.articles);
+			}
+			this.#next = page.next_cursor;
+			this.loaded = true;
+		} catch (e) {
+			if (this.#request === request) this.failed = (e as Error).message;
+		} finally {
+			if (this.#request === request) this.loading = false;
+		}
+	}
+
+	async setRead(article: Article, read: boolean) {
+		if (article.read === read) return;
+		article.read = read;
+		library.addUnread(article.feed_id, read ? -1 : 1);
+		try {
+			await api.updateArticle(article.id, { read });
+		} catch (e) {
+			article.read = !read;
+			library.addUnread(article.feed_id, read ? 1 : -1);
+			toasts.error(e);
+		}
+	}
+
+	async setStarred(article: Article, starred: boolean) {
+		article.starred = starred;
+		try {
+			await api.updateArticle(article.id, { starred });
+		} catch (e) {
+			article.starred = !starred;
+			toasts.error(e);
+		}
+	}
+
+	/** Marks the whole view read, including articles further down that are not loaded yet. */
+	async markAllRead() {
+		const { feed_id, folder_id } = this.#filter;
+		try {
+			const { marked } = await api.markRead({ max_id: this.#maxID, feed_id, folder_id });
+			for (const a of this.articles) a.read = true;
+			toasts.show(marked === 1 ? 'Marked 1 article read' : `Marked ${marked} articles read`);
+			await library.load();
+		} catch (e) {
+			toasts.error(e);
+		}
+	}
+}
+export const stream = new Stream();

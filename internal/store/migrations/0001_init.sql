@@ -1,0 +1,105 @@
+-- Times are Unix seconds. Every row belongs to one user, directly or through its feed.
+
+CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
+-- change_seq grows with every change to articles; /changes uses it as its cursor.
+INSERT INTO meta VALUES ('change_seq', 0);
+
+CREATE TABLE users (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL DEFAULT '',
+  is_admin      INTEGER NOT NULL DEFAULT 0,
+  disabled      INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE identities (
+  issuer  TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (issuer, subject)
+) WITHOUT ROWID;
+CREATE INDEX identities_user ON identities(user_id);
+
+CREATE TABLE sessions (
+  token_hash BLOB PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE INDEX sessions_expiry ON sessions(expires_at);
+
+CREATE TABLE folders (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id INTEGER REFERENCES folders(id),
+  name      TEXT NOT NULL
+);
+CREATE INDEX folders_user ON folders(user_id);
+CREATE INDEX folders_parent ON folders(parent_id);
+
+CREATE TABLE feeds (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id     INTEGER REFERENCES folders(id),
+  url           TEXT NOT NULL,
+  site_url      TEXT NOT NULL DEFAULT '',
+  feed_title    TEXT NOT NULL DEFAULT '',
+  custom_title  TEXT NOT NULL DEFAULT '',
+  etag          TEXT NOT NULL DEFAULT '',
+  last_modified TEXT NOT NULL DEFAULT '',
+  last_fetch_at INTEGER,
+  next_fetch_at INTEGER NOT NULL DEFAULT 0,
+  error_count   INTEGER NOT NULL DEFAULT 0,
+  last_error    TEXT NOT NULL DEFAULT '',
+  UNIQUE (user_id, url)
+);
+CREATE INDEX feeds_due ON feeds(next_fetch_at);
+CREATE INDEX feeds_folder ON feeds(folder_id);
+
+CREATE TABLE articles (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  feed_id      INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+  published_at INTEGER NOT NULL,
+  is_read      INTEGER NOT NULL DEFAULT 0,
+  is_starred   INTEGER NOT NULL DEFAULT 0,
+  change_seq   INTEGER NOT NULL,
+  content_hash INTEGER NOT NULL,
+  guid         TEXT NOT NULL,
+  url          TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  excerpt      TEXT NOT NULL,
+  image_url    TEXT NOT NULL,
+  UNIQUE (feed_id, guid)
+);
+CREATE INDEX articles_newest ON articles(user_id, published_at, id);
+CREATE INDEX articles_unread ON articles(user_id, published_at, id) WHERE is_read = 0;
+CREATE INDEX articles_starred ON articles(user_id, published_at, id) WHERE is_starred = 1;
+CREATE INDEX articles_feed ON articles(feed_id, published_at, id);
+CREATE INDEX articles_feed_unread ON articles(feed_id, published_at, id) WHERE is_read = 0;
+CREATE INDEX articles_changes ON articles(user_id, change_seq, id);
+
+-- Kept apart so that marking articles read never rewrites their full text.
+CREATE TABLE article_contents (
+  article_id INTEGER PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+  html       TEXT NOT NULL
+);
+
+-- Index only: the text itself is not stored a second time. rowid = articles.id.
+CREATE VIRTUAL TABLE article_search USING fts5(
+  title, author, body,
+  content = '', contentless_delete = 1, tokenize = "unicode61 remove_diacritics 2"
+);
+CREATE TRIGGER articles_search_delete AFTER DELETE ON articles BEGIN
+  DELETE FROM article_search WHERE rowid = old.id;
+END;
+
+CREATE TABLE deleted_feeds (
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  change_seq INTEGER NOT NULL,
+  feed_id    INTEGER NOT NULL,
+  PRIMARY KEY (user_id, change_seq, feed_id)
+) WITHOUT ROWID;

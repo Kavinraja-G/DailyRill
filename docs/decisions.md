@@ -1,0 +1,30 @@
+# Design decisions
+
+Why things are the way they are, and what would make us change our minds.
+
+## Go, as one static binary
+Easy to deploy and to build for every platform, and many self-hosters can read it. SQLite is a pure-Go port (`modernc.org/sqlite`), so no C compiler is needed. It is slower than the C version, which has not mattered so far.
+
+## SQLite first
+One file, no second service, and transactions that survive a power cut. One process writes at a time, which suits a server for a household or a team. **Reconsider** when someone needs several server copies or has many users writing at once: Postgres is planned for that.
+
+## No shared articles between users
+See [Data model](data-model.md). **Reconsider** if large installs follow mostly the same feeds.
+
+## One API for every client
+The web app has no private endpoints. Whatever it can do, another client can do too, and the API gets tested by daily use.
+
+## Svelte, built to static files
+Small downloads and no JavaScript server. Bits UI provides the accessible menu, loaded when a menu is first opened. Dialogs use the browser's own `<dialog>`.
+
+## Sessions in the database, not signed tokens
+Logging out, disabling an account or changing a password takes effect at once.
+
+## OIDC accounts are matched by issuer and subject
+Never by email or username, because at some providers people can change those. An existing user connects their login under Settings.
+
+## New OIDC users are refused by default
+With a public provider such as Google, anyone in the world could otherwise create an account.
+
+## Compatible phone apps are not supported yet
+The Google Reader API would allow them, but it is large. The web app works on phones and can be installed from the browser.

@@ -1,0 +1,43 @@
+{
+	"name": "dailyrill-web",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"prepare": "svelte-kit sync || echo ''",
+		"api": "openapi-typescript ../api/openapi.yaml -o src/lib/api-types.ts",
+		"check": "openapi-typescript ../api/openapi.yaml -o src/lib/api-types.ts --check && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+		"test": "vitest run",
+		"test:e2e": "playwright test"
+	},
+	"devDependencies": {
+		"@fontsource-variable/literata": "^5",
+		"@fontsource-variable/schibsted-grotesk": "^5",
+		"@playwright/test": "^1.66.1",
+		"@sveltejs/adapter-static": "^4.0.2",
+		"@sveltejs/kit": "^3.7.0",
+		"@sveltejs/vite-plugin-svelte": "^7.4.0",
+		"@tailwindcss/vite": "^4.3.5",
+		"@types/node": "^26.6.12",
+		"bits-ui": "^2.24.3",
+		"openapi-fetch": "^0.17.0",
+		"openapi-typescript": "^7.13.0",
+		"svelte": "^5.63.0",
+		"svelte-check": "^4.8.2",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^6.0.3",
+		"vite": "^8.4.6",
+		"vitest": "^5.1.2"
+	},
+	"overrides": {
+		"openapi-typescript": {
+			"typescript": "$typescript"
+		}
+	}
+}

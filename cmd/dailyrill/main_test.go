@@ -1,0 +1,150 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Kavinraja-G/DailyRill/internal/auth"
+	"github.com/Kavinraja-G/DailyRill/internal/config"
+	"github.com/Kavinraja-G/DailyRill/internal/store"
+)
+
+var ctx = context.Background()
+
+func stdin(t *testing.T, text string) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.WriteString(text)
+	w.Close()
+	old := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() { os.Stdin = old; r.Close() })
+}
+
+// Uses the environment and standard input, so it cannot run in parallel.
+func TestResetPassword(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DAILYRILL_DATA_DIR", dir)
+	st, err := store.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.CreateUser(ctx, "root", "old", true); err != nil {
+		t.Fatal(err)
+	}
+	bob, err := st.CreateUser(ctx, "bob", "old", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off := true
+	if _, err := st.UpdateUser(ctx, bob.ID, store.UserUpdate{Disabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		args  []string
+		input string
+		fails string
+		admin bool
+	}{
+		{args: []string{"nobody"}, input: "long enough password\n", fails: "no user named"},
+		{args: []string{"bob"}, input: "short\n", fails: "at least"},
+		{args: []string{}, fails: "usage"},
+		{args: []string{"bob"}, input: "long enough password\r\n"},
+		{args: []string{"-admin", "BOB"}, input: "another long password", admin: true},
+	} {
+		if err := st.CreateSession(ctx, []byte("s"+c.input), bob.ID, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		stdin(t, c.input)
+		err := run(ctx, "reset-password", c.args)
+		u, uerr := st.User(ctx, bob.ID)
+		if uerr != nil {
+			t.Fatal(uerr)
+		}
+		if c.fails != "" {
+			if err == nil || !strings.Contains(err.Error(), c.fails) || !u.Disabled || u.PasswordHash != "old" {
+				t.Errorf("%v: %v, %+v", c.args, err, u)
+			}
+			continue
+		}
+		ok, verr := auth.VerifyPassword(ctx, u.PasswordHash, strings.TrimRight(c.input, "\r\n"))
+		if err != nil || verr != nil || !ok || u.Disabled || u.IsAdmin != c.admin {
+			t.Errorf("%v: %v, %v, %+v", c.args, err, verr, u)
+		}
+		if _, err := st.SessionUser(ctx, []byte("s"+c.input)); err == nil {
+			t.Error("an old session survived")
+		}
+	}
+}
+
+func TestCommands(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DAILYRILL_DATA_DIR", dir)
+	for _, cmd := range []string{"version", "help", "backup"} {
+		if err := run(ctx, cmd, nil); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	st, err := store.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _, err := st.Backups()
+	st.Close()
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if err := run(ctx, "restore", []string{dir + "/backups/" + list[0].Name}); err != nil {
+		t.Error(err)
+	}
+	for cmd, args := range map[string][]string{"restore": nil, "nonsense": nil} {
+		if run(ctx, cmd, args) == nil {
+			t.Errorf("%s: no error", cmd)
+		}
+	}
+
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	defer srv.Close()
+	t.Setenv("DAILYRILL_LISTEN", strings.TrimPrefix(srv.URL, "http://"))
+	if err := run(ctx, "healthcheck", nil); err != nil {
+		t.Error(err)
+	}
+	status = http.StatusServiceUnavailable
+	if run(ctx, "healthcheck", nil) == nil {
+		t.Error("an unhealthy server passed")
+	}
+}
+
+func TestConfiguredAdmin(t *testing.T) {
+	t.Parallel()
+	st, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	log := slog.New(slog.DiscardHandler)
+	if err := createConfiguredAdmin(ctx, &config.Config{AdminUsername: "root", AdminPassword: "short"}, st, log); err == nil {
+		t.Error("a short password was accepted")
+	}
+	for _, name := range []string{"root", "second"} { // only the first start creates one
+		if err := createConfiguredAdmin(ctx, &config.Config{AdminUsername: name, AdminPassword: "long enough password"}, st, log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	users, err := st.Users(ctx)
+	if err != nil || len(users) != 1 || users[0].Username != "root" || !users[0].IsAdmin {
+		t.Fatal(users, err)
+	}
+}

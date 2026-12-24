@@ -1,1 +1,43 @@
 # DailyRill
+
+A fast, self-hosted feed reader. One small program, one data folder, and your own calm stream of things to read.
+
+![The article list and reader](docs/images/reader.png)
+
+- **Simple to run.** A single binary or container with SQLite inside. No other services.
+- **Made for reading.** List and grid views, light and dark themes, keyboard shortcuts, and full-text search.
+- **Easy to move to.** Follows RSS, Atom and JSON feeds, finds the feed of a website for you, and imports and exports OPML with nested folders.
+- **Careful with your data.** Crash-safe writes and a checked backup every day.
+- **For one person or several.** Password or single sign-on (OIDC) login. Everyone has their own feeds.
+
+DailyRill is under active development and has not had a stable release yet.
+
+## Run it
+
+With Docker, from a copy of this repository:
+
+```sh
+docker compose up -d --build
+```
+
+Or build the program yourself with Go 1.27 and Node 22.17 or newer:
+
+```sh
+make
+./bin/dailyrill
+```
+
+Then open <http://localhost:8080> and create your account. The first account is the admin, so do this before putting the server on the internet.
+
+## Documentation
+
+| For | Read |
+|---|---|
+| Running a server | [Configuration](docs/configuration.md), [Backups and upgrades](docs/operations.md) |
+| Working on the code | [Development](docs/development.md), [Architecture](docs/architecture.md), [Data model](docs/data-model.md), [Performance](docs/performance.md) |
+| Understanding choices | [Design decisions](docs/decisions.md), [Security](docs/security.md), [Visual design](docs/visual-design.md) |
+| Building a client | [API description](api/openapi.yaml) (OpenAPI 3.1) |
+
+## Licence
+
+[Apache 2.0](LICENSE)

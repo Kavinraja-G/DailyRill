@@ -1,0 +1,69 @@
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X main.version=$(VERSION)
+BUILD := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
+# Listed, not ./..., which would pick up Go files inside web/node_modules.
+PKGS := ./cmd/... ./internal/... ./bench/... ./web
+PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+IMAGE ?= dailyrill
+SHA256 := $(shell command -v sha256sum >/dev/null && echo sha256sum || echo shasum -a 256)
+# WEB=0 leaves the web app out of what is built (a previous build stays in).
+WEB ?= 1
+BENCH_FLAGS ?=
+
+.DEFAULT_GOAL := build
+.PHONY: build web bin run dev test check e2e bench release docker clean help
+
+build: web bin ## Build the web app and bin/dailyrill (default)
+
+web: ## Build the web app into web/dist/app (needs Node)
+ifneq ($(WEB),0)
+	cd web && npm ci && npm run build
+endif
+
+bin: ## Build bin/dailyrill with whatever web app is already built
+	$(BUILD) -o bin/dailyrill ./cmd/dailyrill
+
+run: build ## Build and run the server, with data in ./data
+	./bin/dailyrill serve
+
+dev: ## How to work on the server and web app together
+	@echo "Terminal 1:  go run ./cmd/dailyrill          (API on :8080)"
+	@echo "Terminal 2:  cd web && npm ci && npm run dev  (web app with live reload)"
+
+test: ## Go tests with the race detector, then web tests
+	CGO_ENABLED=1 go test -race $(PKGS)
+ifneq ($(WEB),0)
+	cd web && npm ci && npm run test
+endif
+
+check: ## gofmt, go vet and the web type check
+	@unformatted=$$(gofmt -l cmd internal bench web/*.go); \
+	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
+	go vet $(PKGS)
+ifneq ($(WEB),0)
+	cd web && npm ci && npm run check
+endif
+
+e2e: build ## Browser tests against the built binary
+	cd web && npm run test:e2e
+
+bench: bin ## Benchmark the binary (BENCH_FLAGS="-articles 20000")
+	go run ./bench -bin bin/dailyrill $(BENCH_FLAGS)
+
+release: web ## Binaries for all platforms and SHA256SUMS in release/
+	rm -rf release
+	@set -e; for p in $(PLATFORMS); do \
+		os=$${p%/*}; arch=$${p#*/}; ext=; [ $$os = windows ] && ext=.exe; \
+		echo "release/dailyrill-$$os-$$arch$$ext"; \
+		GOOS=$$os GOARCH=$$arch $(BUILD) -o release/dailyrill-$$os-$$arch$$ext ./cmd/dailyrill; \
+	done
+	cd release && $(SHA256) dailyrill-* > SHA256SUMS
+
+docker: ## Build the container image (IMAGE=name)
+	docker build --build-arg VERSION=$(VERSION) --build-arg WEB=$(WEB) -t $(IMAGE) .
+
+clean: ## Remove build output (not data/)
+	rm -rf bin release web/dist/app web/.svelte-kit
+
+help: ## List targets
+	@grep -E '^[a-z0-9-]+:.*##' Makefile | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
