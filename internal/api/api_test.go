@@ -38,7 +38,7 @@ func TestResponseShapes(t *testing.T) {
 	const (
 		user    = "id username is_admin disabled has_password oidc_linked created_at"
 		folder  = "id parent_id name"
-		feedF   = "id folder_id url site_url title custom_title unread last_fetch_at next_fetch_at last_error"
+		feedF   = "id folder_id url site_url title custom_title unread last_fetch_at next_fetch_at last_error icon"
 		article = "id feed_id url title author excerpt image_url published_at read starred"
 		status  = "version setup_required password_login oidc"
 	)

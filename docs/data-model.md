@@ -11,6 +11,7 @@ erDiagram
   users ||--o{ feeds : follows
   folders |o--o{ feeds : holds
   feeds ||--o{ articles : publishes
+  feeds ||--o| feed_icons : "is shown with"
   articles ||--|| article_contents : "has text"
   articles ||--|| article_search : "is indexed in"
 ```
@@ -22,6 +23,8 @@ erDiagram
 **Article text is in its own table.** Marking an article read rewrites its row in `articles`. If the text were in that row, "mark all read" would rewrite all of it.
 
 **The search index stores no text.** `article_search` is a contentless FTS5 table whose `rowid` is the article's id. A trigger removes entries when articles are deleted.
+
+**Icons are stored here, not linked.** `feeds.icon` is a short hash of the picture and part of its address, so browsers can keep an icon for good and still notice a new one. `feed_icons` holds the picture itself.
 
 **Search results are ordered by arrival.** The index can produce that order while reading. Sorting by date would mean loading every match of a common word first.
 

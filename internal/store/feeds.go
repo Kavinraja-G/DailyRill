@@ -27,6 +27,7 @@ type Feed struct {
 	LastFetchAt *time.Time `json:"last_fetch_at"`
 	NextFetchAt time.Time  `json:"next_fetch_at"`
 	LastError   string     `json:"last_error"`
+	Icon        string     `json:"icon"`
 
 	ETag         string `json:"-"`
 	LastModified string `json:"-"`
@@ -118,7 +119,7 @@ func (s *Store) DeleteFolder(ctx context.Context, userID, id int64) error {
 const (
 	feedCols = `f.id, f.user_id, f.folder_id, f.url, f.site_url,
 		COALESCE(NULLIF(f.custom_title, ''), NULLIF(f.feed_title, ''), f.url), f.custom_title,
-		f.last_fetch_at, f.next_fetch_at, f.last_error, f.etag, f.last_modified, f.error_count, `
+		f.last_fetch_at, f.next_fetch_at, f.last_error, f.icon, f.etag, f.last_modified, f.error_count, `
 	unreadCol = "(SELECT count(*) FROM articles a WHERE a.feed_id = f.id AND a.is_read = 0)"
 )
 
@@ -126,7 +127,7 @@ func scanFeed(sc scanner) (f Feed, err error) {
 	var last *int64
 	var next int64
 	err = sc.Scan(&f.ID, &f.UserID, &f.FolderID, &f.URL, &f.SiteURL, &f.Title, &f.CustomTitle,
-		&last, &next, &f.LastError, &f.ETag, &f.LastModified, &f.ErrorCount, &f.Unread)
+		&last, &next, &f.LastError, &f.Icon, &f.ETag, &f.LastModified, &f.ErrorCount, &f.Unread)
 	if last != nil {
 		t := unix(*last)
 		f.LastFetchAt = &t

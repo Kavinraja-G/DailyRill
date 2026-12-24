@@ -300,3 +300,14 @@ test('a hidden tab lets go of its connection and catches up when shown', async (
 	await page.getByRole('button', { name: 'Show 1 new article' }).click();
 	await expect(page.getByRole('main').getByRole('link', { name: /Missed story/ })).toBeVisible();
 });
+
+test('feeds show the icon of their site, served by DailyRill itself', async ({ page, site }) => {
+	const elsewhere: string[] = [];
+	page.on('request', (r) => r.url().startsWith(site.url) && !r.url().endsWith('/x') && elsewhere.push(r.url()));
+	await setUp(page);
+	await follow(page, site.url);
+	const icon = page.getByRole('navigation', { name: 'Feeds' }).getByRole('listitem').filter({ hasText: 'Village News' }).locator('img');
+	await expect(icon).toBeVisible();
+	await expect.poll(() => icon.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(32);
+	expect(elsewhere).toEqual([]);
+});

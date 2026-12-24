@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Kavinraja-G/DailyRill/internal/events"
+	"github.com/Kavinraja-G/DailyRill/internal/feed"
 )
 
 func TestIsolation(t *testing.T) {
@@ -41,6 +42,7 @@ func TestIsolation(t *testing.T) {
 	e.save(bFeed, item("bob-one", time.Now()))
 	aArticle := e.articles(alice, "").Articles[0].ID
 	e.call(alice, "PATCH", fmt.Sprintf("/articles/%d", aArticle), `{"starred":true}`, 204)
+	e.check(e.d.Store.SaveIcon(ctx, aFeed, &feed.Icon{ContentType: "image/png", Data: []byte("SECRET")}, time.Now()))
 	bCursor := decode[struct{ Cursor string }](t, e.call(bob, "GET", "/changes", "", 200)).Cursor
 
 	snapshot := func() (out string) {
@@ -71,6 +73,7 @@ func TestIsolation(t *testing.T) {
 		{"POST /feeds", "/feeds", `{"url":"` + site + `/feed","folder_id":%A}`},
 		{"DELETE /feeds/{id}", "/feeds/%F", ""},
 		{"POST /feeds/{id}/refresh", "/feeds/%F/refresh", ""},
+		{"GET /feeds/{id}/icon", "/feeds/%F/icon", ""},
 		{"GET /articles", "/articles?feed_id=%F", ""},
 		{"GET /articles", "/articles?folder_id=%A", ""},
 		{"GET /articles", "/articles?folder_id=%A&q=SECRET", ""},

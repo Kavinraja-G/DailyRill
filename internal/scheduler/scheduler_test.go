@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -22,6 +23,7 @@ type fakeFetcher struct {
 	takes               time.Duration // fake time, inside synctest
 	err                 error
 	calls               map[string][]time.Time
+	icons               []string
 	active              map[string]int // by host and by URL
 	total, peak         int
 	peakHost, peakByURL int
@@ -56,6 +58,16 @@ func (f *fakeFetcher) Fetch(ctx context.Context, r feed.Request) (*feed.Result, 
 		return nil, err
 	}
 	return &feed.Result{Feed: &feed.Parsed{Title: "T", Items: []feed.Item{{GUID: "1", Title: "one"}}}}, nil
+}
+
+func (f *fakeFetcher) Icon(_ context.Context, site string) (*feed.Icon, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.icons = append(f.icons, site)
+	if strings.Contains(site, "plain") {
+		return nil, nil
+	}
+	return &feed.Icon{ContentType: "image/png", Data: []byte(site)}, nil
 }
 
 func (f *fakeFetcher) count(url string) int {
@@ -301,4 +313,26 @@ func TestInterval(t *testing.T) {
 	if got := backoff(1000, errors.New("x")); got < maxBackoff || got > maxBackoff+maxBackoff/10+1 {
 		t.Errorf("backoff overflowed: %v", got)
 	}
+}
+
+func TestIconsAreFetchedOnceForEachWorkingFeed(t *testing.T) {
+	bubble(t, 4, func(t *testing.T, e *env, start func() func()) {
+		var urls []string
+		for i := range 10 { // more than one batch
+			urls = append(urls, fmt.Sprintf("https://s%d.example/feed", i))
+		}
+		e.add(t, e.user.ID, append(urls, "https://plain.example/feed")...)
+		stop := start()
+		time.Sleep(time.Hour)
+		stop()
+		with := 0
+		for _, f := range e.feeds(t) {
+			if f.Icon != "" {
+				with++
+			}
+		}
+		if with != 10 || len(e.fetch.icons) != 11 {
+			t.Errorf("%d feeds have an icon after %d lookups: %v", with, len(e.fetch.icons), e.fetch.icons)
+		}
+	})
 }

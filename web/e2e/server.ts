@@ -32,7 +32,10 @@ export const test = base.extend<{ site: Site; server: string }>({
 		const http = createServer((req, res) => {
 			if (req.url === '/') {
 				res.setHeader('Content-Type', 'text/html');
-				res.end('<link rel="alternate" type="application/rss+xml" title="Village News" href="/village.xml">');
+				res.end('<link rel="icon" href="/icon.svg"><link rel="alternate" type="application/rss+xml" title="Village News" href="/village.xml">');
+			} else if (req.url === '/icon.svg') {
+				res.setHeader('Content-Type', 'image/svg+xml');
+				res.end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>');
 			} else if (req.url === '/village.xml' || req.url === '/river.xml') {
 				res.setHeader('Content-Type', 'application/rss+xml');
 				res.end(site.feed(req.url === '/river.xml' ? 'River Watch' : 'Village News'));

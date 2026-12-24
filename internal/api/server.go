@@ -111,6 +111,7 @@ func build(d Deps) (http.Handler, *server) {
 	user("PATCH /feeds/{id}", s.updateFeed)
 	user("DELETE /feeds/{id}", s.deleteFeed)
 	user("POST /feeds/{id}/refresh", s.refreshFeed)
+	user("GET /feeds/{id}/icon", s.feedIcon)
 	user("GET /opml", s.exportOPML)
 	user("POST /opml", s.importOPML)
 

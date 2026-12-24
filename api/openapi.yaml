@@ -270,6 +270,16 @@ paths:
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Error" }
+  /feeds/{id}/icon:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      operationId: getFeedIcon
+      summary: The website's icon, stored on this server
+      parameters:
+        - { name: v, in: query, description: "The feed's `icon` value. With it, the answer may be cached for good", schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { image/*: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Error" }
   /feeds/{id}/refresh:
     parameters: [{ $ref: "#/components/parameters/ID" }]
     post:
@@ -465,7 +475,7 @@ components:
         name: { type: string }
     Feed:
       type: object
-      required: [id, folder_id, url, site_url, title, custom_title, unread, last_fetch_at, next_fetch_at, last_error]
+      required: [id, folder_id, url, site_url, title, custom_title, unread, last_fetch_at, next_fetch_at, last_error, icon]
       properties:
         id: { type: integer, format: int64 }
         folder_id: { type: [integer, "null"], format: int64 }
@@ -477,6 +487,7 @@ components:
         last_fetch_at: { type: [string, "null"], format: date-time }
         next_fetch_at: { type: string, format: date-time }
         last_error: { type: string, description: Empty when the last fetch worked }
+        icon: { type: string, description: Version of the website's icon; empty if there is none }
     Article:
       type: object
       required: [id, feed_id, url, title, author, excerpt, image_url, published_at, read, starred]

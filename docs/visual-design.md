@@ -75,6 +75,7 @@ Settings are a window over the app from 768 px, and fill the screen below that.
 - A choice between a few options is a `Segments` switch that shows all of them. Do not use an icon that changes meaning when clicked.
 - Icons stand alone only when they are widely known, such as search, close or share. Others get words next to them where there is room.
 - Settings that change how things look show the result: the theme choices are small drawings of the app in that theme (`data-theme` works on any element), and sample text follows the text options.
+- Feeds show their site's icon in the sidebar and beside their name in lists. A light tile behind it keeps dark icons visible in the dark theme. Sites without an icon get a letter on a neutral tile, so the names stay lined up.
 - In the grid, pictures fill the space the text leaves. A card without a picture uses a larger headline.
 
 ## Ground rules

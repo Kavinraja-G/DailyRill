@@ -6,6 +6,7 @@
 	import { prefs } from '#lib/session.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 	import type { FolderNode } from '#lib/tree.ts';
+	import FeedIcon from './FeedIcon.svelte';
 	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 	import Menu from './Menu.svelte';
@@ -39,23 +40,24 @@
 	{#if n > 0}<span class="text-sm text-ink-soft tabular-nums" aria-label="{n} unread">{n > 9999 ? '9999+' : n}</span>{/if}
 {/snippet}
 
-{#snippet row(href: string, label: string, n: number, current: boolean, depth: number, error = '')}
+{#snippet row(href: string, label: string, n: number, current: boolean, depth: number, feed?: Feed)}
 	<a
 		{href}
 		onclick={onnavigate}
 		aria-current={current ? 'page' : undefined}
 		style:padding-left="{0.75 + depth * 1}rem"
-		class={['flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg pr-2', current ? 'bg-water-pale font-semibold [&_span]:text-inherit' : 'hover:bg-bank-deep']}
+		class={['flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-2', current ? 'bg-water-pale font-semibold [&_span]:text-inherit' : 'hover:bg-bank-deep']}
 	>
+		{#if feed}<FeedIcon {feed} />{/if}
 		<span class="flex-1 truncate">{label}</span>
-		{#if error}<span class="text-danger" title={error}><Icon name="warn" size={16} /><span class="sr-only">{error}</span></span>{/if}
+		{#if feed?.last_error}<span class="text-danger" title={feed.last_error}><Icon name="warn" size={16} /><span class="sr-only">{feed.last_error}</span></span>{/if}
 		{@render count(n)}
 	</a>
 {/snippet}
 
 {#snippet feedRow(feed: Feed, depth: number)}
 	<li class="group flex items-center">
-		{@render row(`/?feed=${feed.id}`, feed.title, feed.unread, feedID === feed.id, depth, feed.last_error)}
+		{@render row(`/?feed=${feed.id}`, feed.title, feed.unread, feedID === feed.id, depth, feed)}
 		<div class="reveal">
 			<Menu
 				label="Options for {feed.title}"

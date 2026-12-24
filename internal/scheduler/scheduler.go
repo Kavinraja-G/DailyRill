@@ -26,6 +26,7 @@ const (
 
 type Fetcher interface {
 	Fetch(context.Context, feed.Request) (*feed.Result, error)
+	Icon(ctx context.Context, site string) (*feed.Icon, error)
 }
 
 // FetchError means the other site is the problem. Its text is safe to show.
@@ -41,10 +42,12 @@ type Scheduler struct {
 	log     *slog.Logger
 	workers int
 	wake    chan struct{}
+
+	iconWake chan struct{}
 }
 
 func New(st *store.Store, f Fetcher, bus *events.Bus, log *slog.Logger, workers int) *Scheduler {
-	return &Scheduler{store: st, fetcher: f, bus: bus, log: log, workers: workers, wake: make(chan struct{}, 1)}
+	return &Scheduler{store: st, fetcher: f, bus: bus, log: log, workers: workers, wake: make(chan struct{}, 1), iconWake: make(chan struct{}, 1)}
 }
 
 // Wake makes the scheduler look for due feeds now.
@@ -68,6 +71,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	)
 	defer wg.Wait()
 	defer tick.Stop()
+	wg.Go(func() { s.runIcons(ctx) })
 	for {
 		if reload || len(queue) == 0 {
 			due, err := s.store.DueFeeds(ctx, time.Now(), batch+len(running))
@@ -158,6 +162,10 @@ func (s *Scheduler) save(ctx context.Context, f store.Feed, res *feed.Result, fe
 	}
 	added, err := s.store.SaveFetch(ctx, out)
 	if err == nil {
+		select {
+		case s.iconWake <- struct{}{}:
+		default:
+		}
 		s.bus.Publish(events.Event{Name: events.FeedUpdated, UserID: f.UserID, Data: events.FeedUpdate{FeedID: f.ID, NewArticles: added}})
 	}
 	return added, err
@@ -184,6 +192,14 @@ func backoff(earlierErrors int, err error) time.Duration {
 // jitter keeps feeds that were added together from being fetched together forever.
 func jitter(d time.Duration) time.Duration {
 	return d + time.Duration(rand.Int64N(int64(d)/10+1))
+}
+
+func originOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return (&url.URL{Scheme: u.Scheme, User: u.User, Host: u.Host}).String()
 }
 
 func hostOf(raw string) string {

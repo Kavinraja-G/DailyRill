@@ -156,6 +156,25 @@ func (s *server) discoverFeeds(w http.ResponseWriter, r *http.Request, _ store.U
 	return writeJSON(w, http.StatusOK, map[string]any{"candidates": out})
 }
 
+// feedIcon serves a picture that came from another website. The API's content
+// policy and nosniff header keep an SVG from running scripts if opened directly.
+func (s *server) feedIcon(w http.ResponseWriter, r *http.Request, u store.User) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	icon, version, err := s.Store.FeedIcon(r.Context(), u.ID, id)
+	if err != nil {
+		return err
+	}
+	if r.URL.Query().Get("v") == version {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
+	w.Header().Set("Content-Type", icon.ContentType)
+	w.Write(icon.Data)
+	return nil
+}
+
 func (s *server) refreshAll(w http.ResponseWriter, r *http.Request, u store.User) error {
 	return s.refresh(w, r, u, 0)
 }

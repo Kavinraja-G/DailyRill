@@ -53,10 +53,18 @@ CREATE TABLE feeds (
   next_fetch_at INTEGER NOT NULL DEFAULT 0,
   error_count   INTEGER NOT NULL DEFAULT 0,
   last_error    TEXT NOT NULL DEFAULT '',
+  icon            TEXT NOT NULL DEFAULT '',
+  icon_checked_at INTEGER NOT NULL DEFAULT 0,
   UNIQUE (user_id, url)
 );
 CREATE INDEX feeds_due ON feeds(next_fetch_at);
 CREATE INDEX feeds_folder ON feeds(folder_id);
+
+CREATE TABLE feed_icons (
+  feed_id      INTEGER PRIMARY KEY REFERENCES feeds(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL,
+  data         BLOB NOT NULL
+);
 
 CREATE TABLE articles (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,

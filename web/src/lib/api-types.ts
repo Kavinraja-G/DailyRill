@@ -270,6 +270,25 @@ export interface paths {
         patch: operations["updateFeed"];
         trace?: never;
     };
+    "/feeds/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** The website's icon, stored on this server */
+        get: operations["getFeedIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feeds/{id}/refresh": {
         parameters: {
             query?: never;
@@ -472,6 +491,8 @@ export interface components {
             next_fetch_at: string;
             /** @description Empty when the last fetch worked */
             last_error: string;
+            /** @description Version of the website's icon; empty if there is none */
+            icon: string;
         };
         Article: {
             /** Format: int64 */
@@ -1027,6 +1048,32 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["Feed"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getFeedIcon: {
+        parameters: {
+            query?: {
+                /** @description The feed's `icon` value. With it, the answer may be cached for good */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

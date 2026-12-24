@@ -29,7 +29,7 @@ flowchart LR
 | `internal/api` | HTTP: routes, sessions, permissions, serving the web app | SQL |
 | `internal/store` | All SQL, migrations, backups | HTTP |
 | `internal/scheduler` | Which feed to fetch when; saving results | HTTP, SQL |
-| `internal/feed` | Download, parse and sanitise one feed; find a site's feeds | The database |
+| `internal/feed` | Download, parse and sanitise one feed; find a site's feeds and icon | The database |
 | `internal/auth` | Password hashing, tokens, login throttling, the OIDC exchange | HTTP handlers, the database |
 | `internal/events` | Tells other parts what happened | Who listens |
 | `internal/opml` | Reads and writes OPML | |
@@ -45,6 +45,8 @@ flowchart LR
 4. `store.SaveFetch` compares each item with what it has. New items are added. Items the publisher edited are updated and stay read or starred.
 5. The scheduler sets the next fetch: about twice per expected post, between 15 minutes and 6 hours. After errors it waits 30 minutes, then doubles up to a day, and respects `Retry-After`.
 6. A `feed.updated` event reaches the user's open browsers, which reload their counts and offer the new articles. Hidden tabs drop this connection and catch up when shown, because browsers allow only about six per server over plain HTTP.
+
+Icons take their own path beside this, so a slow site never delays articles. After a feed loads, the scheduler looks up its website's icon (`feed.Icon`) and stores it. It looks again after 30 days, or after 7 if the site had none.
 
 ## How a request is handled
 

@@ -5,6 +5,7 @@
 	import type { View } from '#lib/session.svelte.ts';
 	import { stream } from '#lib/stream.svelte.ts';
 	import { longTime, shortTime } from '#lib/time.ts';
+	import FeedIcon from './FeedIcon.svelte';
 	import Icon from './Icon.svelte';
 
 	let {
@@ -61,8 +62,9 @@
 {/snippet}
 
 {#snippet meta(a: Article)}
+	{const feed = $derived(showFeed ? library.feed(a.feed_id) : undefined)}
 	<span class="flex min-w-0 gap-3 text-sm text-ink-soft">
-		{#if showFeed}<span class="truncate">{library.feed(a.feed_id)?.title ?? ''}</span>{/if}
+		{#if feed}<span class="flex min-w-0 items-center gap-1.5"><FeedIcon {feed} size={16} /><span class="truncate">{feed.title}</span></span>{/if}
 		<time datetime={a.published_at} title={longTime(a.published_at)} class="shrink-0">{shortTime(a.published_at)}</time>
 		{#if a.starred && view === 'grid'}<span class="ml-auto text-kingfisher"><Icon name="star" filled size={18} /><span class="sr-only">Starred</span></span>{/if}
 	</span>

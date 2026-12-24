@@ -88,6 +88,8 @@ export const api = {
 	refresh: (feed?: number) =>
 		feed ? ok(client.POST('/feeds/{id}/refresh', id(feed))) : ok(client.POST('/feeds/refresh')),
 
+	iconURL: (feed: Feed) => `${base()}/feeds/${feed.id}/icon?v=${feed.icon}`,
+
 	articles: (query: ArticleFilter, signal?: AbortSignal) =>
 		ok(client.GET('/articles', { params: { query }, signal })),
 	article: (article: number) => ok(client.GET('/articles/{id}', id(article))),
