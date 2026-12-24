@@ -7,19 +7,17 @@
 
 <svelte:head><title>{title} - {APP_NAME}</title></svelte:head>
 
-<main class="relative grid h-full overflow-y-auto bg-chalk sm:grid-cols-[minmax(6rem,34%)_1fr]">
-	<svg class="absolute inset-0 h-full w-24 sm:static sm:w-full" viewBox="0 0 300 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-		<rect width="300" height="900" class="fill-bank" />
-		<path class="fill-water" d="M128 0C118 120 214 170 206 290S66 440 74 590s112 170 96 310h64c14-150-92-190-98-300S268 440 274 300 176 130 186 0Z" />
-		<ellipse cx="216" cy="306" rx="17" ry="14" class="fill-kingfisher" />
-		<ellipse cx="98" cy="560" rx="12" ry="10" class="fill-bank" />
-		<ellipse cx="124" cy="634" rx="15" ry="12" class="fill-bank" />
+<main class="flex h-full overflow-y-auto bg-chalk">
+	<!-- The logo at the height of the window. Narrow windows crop its left bank. -->
+	<svg class="sticky top-0 hidden h-full w-[min(48%,87.5vh)] shrink-0 md:block" viewBox="12 8 42 48" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+		<path class="fill-bank-deep" d="M12 8H34C34 30 22 34 22 56H12Z" />
+		<path class="fill-water" d="M41 10.670A24 24 0 0 1 30 56H29C29 34 41 32 41 10.670Z" />
 	</svg>
-	<div class="relative ml-24 flex items-center px-6 py-10 sm:ml-0 sm:px-16">
-		<div class="w-full max-w-sm">
-			<p class="mb-10 flex items-center gap-2.5 text-xl font-extrabold tracking-tight"><Logo size={30} />{APP_NAME}</p>
-			<h1 class="mb-6 text-3xl font-extrabold tracking-tight">{title}</h1>
-			{@render children()}
-		</div>
+	<div class="m-auto w-full max-w-md px-6 py-10 sm:px-10">
+		<p class="mb-10 flex items-center gap-2.5 text-xl font-extrabold tracking-tight">
+			<span class="md:hidden"><Logo size={30} /></span>{APP_NAME}
+		</p>
+		<h1 class="mb-6 text-3xl font-extrabold tracking-tight">{title}</h1>
+		{@render children()}
 	</div>
 </main>

@@ -24,6 +24,7 @@ A "D" with a stream running through it. The left bank uses the text color, the r
 | File | Use |
 |---|---|
 | `web/src/lib/components/Logo.svelte` | In the app; follows the theme and accent |
+| `web/src/lib/components/Welcome.svelte` | The same shape at window height, beside the login and setup forms |
 | `web/static/favicon.svg` | Browser tab; follows the device's light or dark setting |
 | `web/static/icon.svg`, `icon-192.png`, `icon-512.png` | Installed app. The PNGs are drawn from the SVG without its rounded corners, because devices add their own |
 
