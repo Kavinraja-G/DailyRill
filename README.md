@@ -10,7 +10,8 @@ A fast, self-hosted feed reader. One small program, one data folder, and your ow
 - **Careful with your data.** Crash-safe writes and a checked backup every day.
 - **For one person or several.** Password or single sign-on (OIDC) login. Everyone has their own feeds.
 
-DailyRill is under active development and has not had a stable release yet.
+> [!WARNING]
+> DailyRill is under active development and has not had a stable release yet.
 
 ## Run it
 
