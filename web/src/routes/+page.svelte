@@ -17,7 +17,8 @@
 	import { library } from '#lib/library.svelte.ts';
 	import { openLink } from '#lib/platform.ts';
 	import { prefs } from '#lib/session.svelte.ts';
-	import { stream } from '#lib/stream.svelte.ts';
+	import { MANY, stream } from '#lib/stream.svelte.ts';
+	import { plural } from '#lib/text.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
 	// The address holds what is shown, so back, bookmarks and reload all work.
@@ -70,26 +71,15 @@
 		});
 	});
 
-	const inView = (feed: number) => (feedID ? feed === feedID : folderID ? library.isInside(feed, folderID) : true);
-	const unreadInView = () => library.feeds.reduce((n, f) => n + (inView(f.id) ? f.unread : 0), 0);
-
 	onMount(() => {
 		library.load().catch(toasts.error);
 		let timer = 0;
-		const stop = api.onFeedUpdated(async (e) => {
-			if (!e) {
-				// Back from the background: whatever was missed shows in the counts.
-				const before = unreadInView();
-				await library.load().catch(() => {});
-				stream.waiting += Math.max(0, unreadInView() - before);
-				return;
-			}
-			if (inView(e.feed_id)) stream.waiting += e.new_articles;
-			// Many feeds finish close together; reload the counts once.
+		const stop = api.onNews(() => {
+			// Many feeds finish close together; look once.
 			clearTimeout(timer);
 			timer = window.setTimeout(() => {
-				library.load().catch(() => {});
-				if (!stream.articles.length && stream.waiting) stream.reload();
+				// The next event brings another chance if this fails.
+				Promise.all([library.load(), stream.checkForNew()]).catch(() => {});
 			}, 400);
 		});
 		return () => {
@@ -285,7 +275,7 @@
 		{/if}
 		{#if stream.waiting > 0 && stream.articles.length && !starred && !query}
 			<button class="shrink-0 bg-water px-5 py-2.5 font-semibold text-chalk" onclick={showNew}>
-				Show {stream.waiting === 1 ? '1 new article' : `${stream.waiting} new articles`}
+				Show {stream.waiting < MANY ? plural(stream.waiting, 'new article') : `${MANY}+ new articles`}
 			</button>
 		{/if}
 		<div class="relative min-h-0 flex-1">

@@ -14,13 +14,6 @@ class Library {
 	feed = (id: number) => this.#byId.get(id);
 	folder = (id: number) => this.folders.find((f) => f.id === id);
 
-	/** Whether a feed is in a folder or one of its subfolders. */
-	isInside(feed: number, folder: number): boolean {
-		let at = this.feed(feed)?.folder_id ?? null;
-		while (at !== null && at !== folder) at = this.folder(at)?.parent_id ?? null;
-		return at === folder;
-	}
-
 	async load() {
 		const [folders, feeds] = await Promise.all([api.folders(), api.feeds()]);
 		this.folders = folders;

@@ -3,6 +3,8 @@ import { library } from './library.svelte';
 import { toasts } from './toast.svelte';
 
 const PAGE = 60;
+/** The most new articles that are counted one by one. */
+export const MANY = 200;
 
 /** The list of articles on screen. */
 class Stream {
@@ -34,6 +36,19 @@ class Stream {
 		this.#next = null;
 		this.waiting = 0;
 		await this.#load(true);
+	}
+
+	/**
+	 * Counts the articles that belong in this list but arrived after it was loaded.
+	 * It asks the server instead of adding up events, which can be missed or repeated.
+	 */
+	async checkForNew() {
+		const { articles: shown } = this;
+		const page = await api.articles({ ...this.#filter, limit: MANY });
+		if (shown !== this.articles) return; // another list was opened meanwhile
+		const known = new Set(shown.map((a) => a.id));
+		this.waiting = page.articles.filter((a) => a.id > this.#maxID && !known.has(a.id)).length;
+		if (this.waiting && !shown.length) await this.reload();
 	}
 
 	async loadMore() {

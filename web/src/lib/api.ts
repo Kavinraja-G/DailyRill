@@ -120,26 +120,24 @@ export const api = {
 	},
 
 	/**
-	 * Calls back when feeds were refreshed, and once with nothing after
-	 * a gap in which some may have been missed. Hidden tabs let go of their connection: browsers allow about six
-	 * per server, so a few forgotten tabs would otherwise block all others.
+	 * Calls back whenever there may be something new: after a feed was refreshed,
+	 * and after every (re)connect, because events in between were missed.
 	 *
-	 * Browsers reconnect by themselves, but not after an error page, which is what
-	 * a proxy sends while the server restarts. That case is handled here.
+	 * Hidden tabs let go of their connection: browsers allow about six per server,
+	 * so a few forgotten tabs would otherwise block all others. Browsers reconnect
+	 * by themselves, but not after an error page, which is what a proxy sends while
+	 * the server restarts. That case is handled here.
 	 */
-	onFeedUpdated(fn: (e?: { feed_id: number; new_articles: number }) => void): () => void {
+	onNews(fn: () => void): () => void {
 		let source: EventSource | undefined;
 		let retry = 0;
 		const connect = () => {
 			const s = (source = new EventSource(base() + '/events', { withCredentials: true }));
-			s.addEventListener('feed.updated', (e) => fn(JSON.parse(e.data)));
+			s.addEventListener('open', fn);
+			s.addEventListener('feed.updated', fn);
 			s.addEventListener('error', () => {
-				if (s.readyState === EventSource.CLOSED && s === source) retry = window.setTimeout(resume, 10_000);
+				if (s.readyState === EventSource.CLOSED && s === source) retry = window.setTimeout(connect, 10_000);
 			});
-		};
-		const resume = () => {
-			connect();
-			fn();
 		};
 		const disconnect = () => {
 			clearTimeout(retry);
@@ -148,9 +146,9 @@ export const api = {
 		};
 		const onvisibility = () => {
 			if (document.hidden) disconnect();
-			else if (!source) resume();
+			else if (!source) connect();
 		};
-		if (!document.hidden) connect();
+		onvisibility();
 		document.addEventListener('visibilitychange', onvisibility);
 		return () => {
 			document.removeEventListener('visibilitychange', onvisibility);

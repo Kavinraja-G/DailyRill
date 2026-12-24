@@ -298,6 +298,11 @@ test('a hidden tab lets go of its connection and catches up when shown', async (
 		.poll(async () => (await (await page.request.get('/api/v1/feeds')).json()).feeds[0].unread)
 		.toBe(81);
 	await expect(page.getByRole('button', { name: /^Show .* new article/ })).toBeHidden();
+	// The counts may be reloaded meanwhile, as Settings do. The new article must still be noticed.
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await page.getByRole('dialog').getByRole('link', { name: 'Feeds' }).click();
+	await expect(page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: /Village News/, includeHidden: true })).toContainText('81');
+	await page.keyboard.press('Escape');
 	await show(true);
 	await page.getByRole('button', { name: 'Show 1 new article' }).click();
 	await expect(page.getByRole('main').getByRole('link', { name: /Missed story/ })).toBeVisible();
