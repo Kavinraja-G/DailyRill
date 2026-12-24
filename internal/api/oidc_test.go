@@ -250,14 +250,14 @@ func TestOIDCFlow(t *testing.T) {
 	}
 	e.p.who("sub-bob", "someone")
 	bob := e.browser(bobToken)
-	bob.signIn("?link=1", "/settings")
+	bob.signIn("?link=1", "/?settings=account")
 	fresh := e.browser("")
 	fresh.signIn("", "/")
 	if _, name := fresh.me(); name != "bob" {
 		t.Error("linked identity signs in as", name)
 	}
 	carol := e.browser(carolToken)
-	carol.signIn("?link=1", "/settings?error=already_linked")
+	carol.signIn("?link=1", "/?settings=account&error=already_linked")
 	if u, err := e.d.Store.UserByIdentity(ctx, e.p.URL, "sub-bob"); err != nil || u.Username != "bob" {
 		t.Error("identity moved:", u.Username, err)
 	}

@@ -16,6 +16,8 @@ class Stream {
 	#next = $state<string | null>(null);
 	#maxID = 0;
 	#request?: AbortController;
+	/** Articles changed while a page is loading. The page may still show their old state. */
+	#changed = new Map<number, Article>();
 
 	get more() {
 		return this.#next !== null;
@@ -42,6 +44,7 @@ class Stream {
 		this.#request?.abort();
 		const request = (this.#request = new AbortController());
 		this.loading = true;
+		this.#changed.clear();
 		this.failed = '';
 		try {
 			const page = await api.articles(
@@ -49,6 +52,10 @@ class Stream {
 				request.signal
 			);
 			if (this.#request !== request) return;
+			for (const a of page.articles) {
+				const newer = this.#changed.get(a.id);
+				if (newer) [a.read, a.starred] = [newer.read, newer.starred];
+			}
 			if (fresh) {
 				this.articles = page.articles;
 				this.#maxID = page.max_id;
@@ -67,6 +74,7 @@ class Stream {
 	async setRead(article: Article, read: boolean) {
 		if (article.read === read) return;
 		article.read = read;
+		this.#changed.set(article.id, article);
 		library.addUnread(article.feed_id, read ? -1 : 1);
 		try {
 			await api.updateArticle(article.id, { read });
@@ -79,6 +87,7 @@ class Stream {
 
 	async setStarred(article: Article, starred: boolean) {
 		article.starred = starred;
+		this.#changed.set(article.id, article);
 		try {
 			await api.updateArticle(article.id, { starred });
 		} catch (e) {

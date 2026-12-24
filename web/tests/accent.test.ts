@@ -13,8 +13,8 @@ const backgrounds = (theme: string) => {
 	const block = css.slice(css.indexOf(theme + ' {'));
 	return ['--chalk', '--bank'].map((name) => block.match(new RegExp(`${name}: (#[0-9a-f]{6})`))![1]);
 };
-const onDark = backgrounds(':root');
-const onLight = backgrounds(":root[data-theme='light']");
+const onDark = backgrounds("[data-theme='dark']");
+const onLight = backgrounds("[data-theme='light']");
 
 test('every color becomes readable in both themes', () => {
 	const extremes = ['#000000', '#ffffff', '#ffff00', '#00ff00', '#0000ff', '#ff0000', '#808080'];

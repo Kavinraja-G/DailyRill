@@ -6,7 +6,8 @@
 </script>
 
 <DropdownMenu.Root open onOpenChange={(open) => !open && onclose()}>
-	<DropdownMenu.Portal>
+	<!-- Inside an open dialog, only its own content is visible and usable. -->
+	<DropdownMenu.Portal to={anchor.closest('dialog') ?? undefined}>
 		<DropdownMenu.Content
 			customAnchor={anchor}
 			align="end"

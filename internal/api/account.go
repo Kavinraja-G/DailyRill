@@ -232,12 +232,12 @@ func (s *server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 		if err := s.Store.LinkIdentity(r.Context(), id.LinkUserID, id.Issuer, id.Subject); errors.Is(err, store.ErrConflict) {
-			http.Redirect(w, r, "/settings?error=already_linked", http.StatusSeeOther)
+			http.Redirect(w, r, "/?settings=account&error=already_linked", http.StatusSeeOther)
 			return nil
 		} else if err != nil {
 			return err
 		}
-		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		http.Redirect(w, r, "/?settings=account", http.StatusSeeOther)
 		return nil
 	}
 	u, err := s.Store.UserByIdentity(r.Context(), id.Issuer, id.Subject)

@@ -9,12 +9,12 @@
 		return `light-dark(${light}, ${dark})`;
 	};
 	const look =
-		'relative grid size-11 cursor-pointer place-items-center rounded-full text-chalk has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-ink';
+		'relative grid size-10 sm:size-11 cursor-pointer place-items-center rounded-full text-chalk has-focus-visible:outline-2 has-focus-visible:outline-offset-4 has-focus-visible:outline-ink';
 </script>
 
 <fieldset>
 	<legend class="mb-3 font-semibold">Accent color</legend>
-	<div class="flex flex-wrap items-center gap-3">
+	<div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
 		{#each accents as a (a.color)}
 			<label class={look} style:background={swatch(a.color)} title={a.name}>
 				<input type="radio" name="accent" class="sr-only" checked={preset === a} onchange={() => prefs.setAccent(a.color)} />

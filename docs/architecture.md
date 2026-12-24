@@ -44,7 +44,7 @@ flowchart LR
 3. The response is limited to 10 MB, converted to UTF-8, parsed, and its HTML sanitised. Only sanitised HTML is ever stored.
 4. `store.SaveFetch` compares each item with what it has. New items are added. Items the publisher edited are updated and stay read or starred.
 5. The scheduler sets the next fetch: about twice per expected post, between 15 minutes and 6 hours. After errors it waits 30 minutes, then doubles up to a day, and respects `Retry-After`.
-6. A `feed.updated` event reaches the user's open browsers, which reload their counts and offer the new articles.
+6. A `feed.updated` event reaches the user's open browsers, which reload their counts and offer the new articles. Hidden tabs drop this connection and catch up when shown, because browsers allow only about six per server over plain HTTP.
 
 ## How a request is handled
 
@@ -59,12 +59,15 @@ A SvelteKit app built to static files. There is no server-side JavaScript.
 | `api.ts` | The only module that talks to the server |
 | `platform.ts` | The only module for features that differ between a browser and a future app: storage, sharing, saving files, the server's address |
 | `session`, `library`, `stream` (`.svelte.ts`) | State: who is logged in and their display settings, folders and feeds, the current article list |
+| `task.svelte.ts` | Runs a server action, blocks a second click, and reports the result |
 | `accent.ts` | Accent colors, and making any color readable in both themes |
 | `rows.ts` | Row positions for the virtual list, and the stream drawing beside it |
 
+Settings open in a dialog over the reader, so changes to the look show at once behind it. The address remembers it (`?settings=people`), and its code loads only when it is first opened. To add a section, create a component in `web/src/lib/components/settings` and list it in `SettingsDialog.svelte` there.
+
 The address bar holds what is on screen (`/?feed=3&article=9`), so the back button, reloads and bookmarks work.
 
-Theme, accent and view are saved in the browser, not on the server. A small script in `web/src/app.html` applies the theme and accent before the first paint. It reads the browser's storage directly, because the app has not loaded yet.
+Theme, accent, view and article text options are saved in the browser, not on the server. A small script in `web/src/app.html` applies the theme and accent before the first paint. It reads the browser's storage directly, because the app has not loaded yet.
 
 Lists of any length stay fast because only visible rows exist on the page. Row heights are fixed, so nothing has to be measured.
 

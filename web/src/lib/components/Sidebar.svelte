@@ -15,6 +15,7 @@
 		feedID,
 		folderID,
 		view,
+		settingsHref,
 		onadd,
 		onedit,
 		onremove,
@@ -23,6 +24,7 @@
 		feedID?: number;
 		folderID?: number;
 		view: 'all' | 'starred' | 'search' | 'other';
+		settingsHref: string;
 		onadd: () => void;
 		onedit: (item: Editing) => void;
 		onremove: (item: { feed: Feed } | { folder: Folder }) => void;
@@ -43,7 +45,7 @@
 		onclick={onnavigate}
 		aria-current={current ? 'page' : undefined}
 		style:padding-left="{0.75 + depth * 1}rem"
-		class={['flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg pr-2', current ? 'bg-water font-semibold text-chalk [&_span]:text-inherit' : 'hover:bg-bank-deep']}
+		class={['flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg pr-2', current ? 'bg-water-pale font-semibold [&_span]:text-inherit' : 'hover:bg-bank-deep']}
 	>
 		<span class="flex-1 truncate">{label}</span>
 		{#if error}<span class="text-danger" title={error}><Icon name="warn" size={16} /><span class="sr-only">{error}</span></span>{/if}
@@ -120,7 +122,7 @@
 			</button>
 		{/if}
 	</nav>
-	<a href="/settings" class="flex min-h-12 shrink-0 items-center gap-3 px-5 pb-[env(safe-area-inset-bottom)] text-ink-soft hover:text-ink">
+	<a href={settingsHref} data-sveltekit-reset="false" onclick={onnavigate} class="flex min-h-12 shrink-0 items-center gap-3 px-5 pb-[env(safe-area-inset-bottom)] text-ink-soft hover:text-ink">
 		<Icon name="settings" />Settings
 	</a>
 </div>

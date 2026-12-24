@@ -10,6 +10,8 @@
 	import EditItem, { type Editing } from '#lib/components/EditItem.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Reader from '#lib/components/Reader.svelte';
+	import Modal from '#lib/components/Modal.svelte';
+	import Segments from '#lib/components/Segments.svelte';
 	import Shortcuts from '#lib/components/Shortcuts.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import { library } from '#lib/library.svelte.ts';
@@ -68,11 +70,21 @@
 		});
 	});
 
+	const inView = (feed: number) => (feedID ? feed === feedID : folderID ? library.isInside(feed, folderID) : true);
+	const unreadInView = () => library.feeds.reduce((n, f) => n + (inView(f.id) ? f.unread : 0), 0);
+
 	onMount(() => {
 		library.load().catch(toasts.error);
 		let timer = 0;
-		const stop = api.onFeedUpdated((e) => {
-			stream.waiting += feedID && feedID !== e.feed_id ? 0 : e.new_articles;
+		const stop = api.onFeedUpdated(async (e) => {
+			if (!e) {
+				// Back from the background: whatever was missed shows in the counts.
+				const before = unreadInView();
+				await library.load().catch(() => {});
+				stream.waiting += Math.max(0, unreadInView() - before);
+				return;
+			}
+			if (inView(e.feed_id)) stream.waiting += e.new_articles;
 			// Many feeds finish close together; reload the counts once.
 			clearTimeout(timer);
 			timer = window.setTimeout(() => {
@@ -90,7 +102,16 @@
 		const p = new URLSearchParams(params.toString());
 		if (article) p.set('article', String(article));
 		else p.delete('article');
+		p.delete('settings');
 		return p.size ? '/?' + p : '/';
+	}
+	// Settings open over whatever is on screen. An empty section means the menu.
+	const settings = $derived(params.get('settings'));
+	function settingsLink(section: string) {
+		const p = new URLSearchParams(params.toString());
+		p.delete('error');
+		p.set('settings', section);
+		return '/?' + p;
 	}
 	const close = () => goto(link(), { replace: true, reset: false });
 
@@ -140,7 +161,7 @@
 
 	function onkeydown(e: KeyboardEvent) {
 		const el = e.target as HTMLElement;
-		if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open], [role=menu]')) return;
+		if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open], [role=menu], [data-panel]')) return;
 		if (el.closest('input, textarea, select')) {
 			if (e.key === 'Escape') el.blur();
 			return;
@@ -157,6 +178,9 @@
 			v: () => prefs.setView(prefs.view === 'list' ? 'grid' : 'list'),
 			r: refresh,
 			n: () => (dialog = 'add'),
+			'+': () => prefs.resize(1),
+			'=': () => prefs.resize(1), // the same key without Shift
+			'-': () => prefs.resize(-1),
 			'/': openSearch,
 			'?': () => (dialog = 'keys'),
 			Escape: () => (drawer ? (drawer = false) : openID && close())
@@ -189,6 +213,7 @@
 		{feedID}
 		{folderID}
 		view={scope}
+		settingsHref={settingsLink('')}
 		onadd={() => ((drawer = false), (dialog = 'add'))}
 		onedit={(item) => ((drawer = false), (editing = item))}
 		onremove={(item) => ((drawer = false), (removing = item))}
@@ -212,35 +237,60 @@
 			openID && 'lg:w-[25rem] lg:shrink-0'
 		]}
 	>
-		<header class="flex h-16 shrink-0 items-center gap-0.5 px-3">
-			<button class="icon-btn xl:hidden" aria-label="Show feeds" onclick={() => (drawer = true)}><Icon name="menu" /></button>
-			{#if searching}
-				<form
-					class="flex flex-1 items-center gap-1"
-					onsubmit={(e) => {
-						e.preventDefault();
-						runSearch();
-					}}
-				>
-					<input id="search" class="field min-h-10!" type="search" aria-label="Search articles" placeholder="Search articles" bind:value={search} maxlength="200" />
-					<button type="button" class="icon-btn" aria-label="Close search" onclick={() => ((searching = false), (search = ''), query && goto('/'))}><Icon name="close" /></button>
-				</form>
-			{:else}
-				<h1 class="min-w-0 flex-1 truncate px-2 text-lg font-bold" {title}>{title}</h1>
-				<button class="icon-btn" aria-label="Search" title="Search (/)" onclick={openSearch}><Icon name="search" /></button>
-				{#if !starred}
-					<button class="icon-btn" aria-label="Show unread only" aria-pressed={prefs.unreadOnly} title={prefs.unreadOnly ? 'Showing unread only (U)' : 'Showing all articles (U)'} onclick={() => prefs.setUnreadOnly(!prefs.unreadOnly)}>
-						<span class={prefs.unreadOnly ? 'text-water' : ''}><Icon name="unread" filled={prefs.unreadOnly} /></span>
-					</button>
+		<header class="@container shrink-0 px-3 pt-3 pb-2">
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+				<div class="flex h-10 min-w-0 grow basis-full items-center @3xl:basis-0">
+					<button class="icon-btn xl:hidden" aria-label="Show feeds" onclick={() => (drawer = true)}><Icon name="menu" /></button>
+					{#if searching}
+						<form
+							class="flex flex-1 items-center gap-1"
+							onsubmit={(e) => {
+								e.preventDefault();
+								runSearch();
+							}}
+						>
+							<input id="search" class="field min-h-10!" type="search" aria-label="Search articles" placeholder="Search articles" bind:value={search} maxlength="200" />
+							<button type="button" class="icon-btn" aria-label="Close search" onclick={() => ((searching = false), (search = ''), query && goto('/'))}><Icon name="close" /></button>
+						</form>
+					{:else}
+						<h1 class="min-w-0 flex-1 truncate px-2 text-lg font-bold" {title}>{title}</h1>
+						<button class="icon-btn" aria-label="Search" title="Search (/)" onclick={openSearch}><Icon name="search" /></button>
+						<button class="icon-btn" aria-label="Check for new articles" title="Check for new articles (R)" onclick={refresh}><Icon name="refresh" /></button>
+					{/if}
+				</div>
+				{#if !starred && !query}
+					<div class="ml-2 @3xl:ml-0">
+						<Segments
+							label="Which articles to show"
+							options={[
+								{ value: 'unread', label: 'Unread' },
+								{ value: 'all', label: 'All' }
+							]}
+							value={prefs.unreadOnly ? 'unread' : 'all'}
+							onchange={(v) => prefs.setUnreadOnly(v === 'unread')}
+						/>
+					</div>
 				{/if}
-				<button class="icon-btn" aria-label={prefs.view === 'list' ? 'Show as grid' : 'Show as list'} title={prefs.view === 'list' ? 'Show as grid (V)' : 'Show as list (V)'} onclick={() => prefs.setView(prefs.view === 'list' ? 'grid' : 'list')}>
-					<Icon name={prefs.view === 'list' ? 'grid' : 'list'} />
-				</button>
-				<button class="icon-btn" aria-label="Check for new articles" title="Check for new articles (R)" onclick={refresh}><Icon name="refresh" /></button>
-				{#if !starred}
-					<button class="icon-btn" aria-label="Mark all read" title="Mark all read (Shift A)" onclick={() => stream.markAllRead()}><Icon name="check" /></button>
-				{/if}
-			{/if}
+				<div class={['flex items-center gap-2', starred || query ? 'ml-2 @3xl:ml-0' : 'ml-auto @3xl:ml-0']}>
+					{#if !starred && !query}
+						<button class="btn min-h-9! bg-transparent! px-2.5! text-sm text-ink-soft hover:text-ink" title="Mark all read (Shift A)" onclick={() => stream.markAllRead()}>
+							<!-- Beside the layout switch, a phone has no room for the words. -->
+							<Icon name="check" size={18} /><span class={openID ? '' : 'sr-only @sm:not-sr-only'}>Mark all read</span>
+						</button>
+					{/if}
+					{#if !openID}
+						<Segments
+							label="Layout"
+							options={[
+								{ value: 'list', label: 'List', icon: 'list' },
+								{ value: 'grid', label: 'Grid', icon: 'grid' }
+							]}
+							value={prefs.view}
+							onchange={(v) => prefs.setView(v)}
+						/>
+					{/if}
+				</div>
+			</div>
 		</header>
 		{#if feed?.last_error}
 			<p class="flex shrink-0 gap-2 bg-bank px-5 py-3 text-sm"><span class="text-danger"><Icon name="warn" size={18} /></span><span>The last check failed: {feed.last_error}. It will be tried again.</span></p>
@@ -281,7 +331,7 @@
 	</main>
 
 	{#if openID}
-		<section class="min-w-0 flex-1 pt-[env(safe-area-inset-top)] lg:border-l lg:border-bank-deep" aria-label="Article"><Reader id={openID} onclose={close} /></section>
+		<section class="min-w-0 flex-1 pt-[env(safe-area-inset-top)] lg:border-l lg:border-bank-deep" aria-label="Article"><Reader id={openID} onclose={close} onstep={step} /></section>
 	{/if}
 </div>
 
@@ -294,7 +344,12 @@
 		}}
 	/>
 {:else if dialog === 'keys'}
-	<Shortcuts onclose={() => (dialog = null)} />
+	<Modal title="Keyboard shortcuts" onclose={() => (dialog = null)}><Shortcuts /></Modal>
+{/if}
+{#if settings !== null}
+	{#await import('#lib/components/settings/SettingsDialog.svelte') then { default: SettingsDialog }}
+		<SettingsDialog section={settings} href={settingsLink} onclose={() => goto(link(openID), { replace: true, reset: false })} />
+	{/await}
 {/if}
 {#if editing}<EditItem item={editing} onclose={() => (editing = null)} />{/if}
 {#if removing}

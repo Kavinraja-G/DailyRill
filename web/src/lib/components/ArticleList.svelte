@@ -15,7 +15,6 @@
 		href
 	}: { openID?: number; view: View; days: boolean; showFeed: boolean; href: (article: number) => string } = $props();
 
-	const LIST_ROW = 104;
 	const CARD_ROW = 316;
 	const OVERSCAN = 600;
 
@@ -27,7 +26,7 @@
 	const articles = $derived(stream.articles);
 	const wide = $derived(width > 640);
 	const columns = $derived(view === 'grid' ? Math.max(1, Math.floor(width / 270)) : 1);
-	const layout = $derived(layOut(articles, columns, view === 'grid' ? CARD_ROW : LIST_ROW, days));
+	const layout = $derived(layOut(articles, columns, view === 'grid' ? CARD_ROW : wide ? 90 : 100, days));
 	const shown = $derived(visible(layout.rows, scroll - OVERSCAN, scroll + height + OVERSCAN));
 
 	$effect(() => {
@@ -108,17 +107,18 @@
 				{:else}
 					<div class="grid h-full gap-4 px-4 pb-4" style:grid-template-columns="repeat({columns}, minmax(0, 1fr))">
 						{#each row.items as a (a.id)}
-							<a href={href(a.id)} data-sveltekit-reset="false" class="group relative flex min-h-0 flex-col overflow-hidden rounded-lg bg-bank hover:bg-bank-deep">
+							<a href={href(a.id)} data-sveltekit-reset="false" class="flex min-h-0 flex-col overflow-hidden rounded-lg bg-bank hover:bg-bank-deep">
+								<!-- The picture takes whatever room the text leaves. Without one, the headline carries the card. -->
 								{#if a.image_url}
-									<img src={a.image_url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class={['h-36 w-full shrink-0 object-cover', a.read && 'opacity-60']} onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />
+									<img src={a.image_url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class={['min-h-0 w-full flex-1 object-cover', a.read && 'opacity-60']} onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />
 								{/if}
 								<span class={['h-1 shrink-0', a.read ? 'bg-bed/40' : 'bg-water']}></span>
-								<span class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden p-3">
-									{@render meta(a)}
-									<span class={['line-clamp-3 leading-snug', a.read ? 'text-ink-soft' : 'font-semibold']}>
+								<span class={['flex flex-col gap-2 p-4', !a.image_url && 'min-h-0 flex-1']}>
+									<span class={[a.image_url ? 'line-clamp-3 leading-snug' : 'line-clamp-4 text-xl leading-tight', a.read ? 'text-ink-soft' : 'font-semibold']}>
 										{#if !a.read}<span class="sr-only">Unread:</span>{/if}{a.title}
 									</span>
 									{#if !a.image_url}<span class="line-clamp-6 text-sm leading-normal text-ink-soft">{a.excerpt}</span>{/if}
+									<span class="mt-auto">{@render meta(a)}</span>
 								</span>
 							</a>
 						{/each}

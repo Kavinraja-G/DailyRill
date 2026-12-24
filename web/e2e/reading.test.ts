@@ -83,7 +83,7 @@ test('folders, feed menu, and moving feeds by OPML', async ({ page, site }) => {
 	await expect(feeds.getByRole('link', { name: /The river/ })).toBeHidden();
 	await feeds.getByRole('button', { name: 'Open Local' }).click();
 
-	await page.goto('/settings');
+	await page.goto('/?settings=feeds');
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export OPML' }).click();
 	const file = await (await download).path();
@@ -94,9 +94,9 @@ test('folders, feed menu, and moving feeds by OPML', async ({ page, site }) => {
 	await page.getByRole('button', { name: 'Unfollow' }).click();
 	await expect(feeds.getByRole('link', { name: /The river/ })).toBeHidden();
 
-	await page.goto('/settings');
-	await page.getByLabel('Import OPML').setInputFiles(file);
-	await expect(page.getByText('Added 1 feeds')).toBeVisible();
+	await page.goto('/?settings=feeds');
+	await page.getByRole('dialog').getByLabel('Import OPML').setInputFiles(file);
+	await expect(page.getByText('Added 1 feed')).toBeVisible();
 	await page.goto('/');
 	await expect(feeds.getByRole('link', { name: /The river/ })).toContainText('80');
 });
@@ -104,17 +104,25 @@ test('folders, feed menu, and moving feeds by OPML', async ({ page, site }) => {
 test('an admin adds someone, who sees only their own feeds', async ({ page, site, browser, server }) => {
 	await setUp(page);
 	await follow(page, site.url);
-	await page.goto('/settings');
-	const form = page.locator('form').filter({ hasText: 'Add someone' });
-	await form.getByLabel('Username').fill('guest');
-	await form.getByLabel('Password').fill('another password');
-	await form.getByRole('button', { name: 'Create account' }).click();
+	await page.goto('/?settings=');
+	const settings = page.getByRole('navigation', { name: 'Settings' });
+	await settings.getByRole('link', { name: 'People' }).click();
+	await page.getByRole('button', { name: 'Add someone' }).click();
+	await page.getByLabel('Username').fill('guest');
+	await page.getByRole('dialog', { name: 'Add someone' }).getByLabel('Password').fill('first password');
+	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page.getByText('Created guest')).toBeVisible();
+	await page.getByRole('button', { name: 'Options for guest' }).click();
+	await page.getByRole('menuitem', { name: 'Set new password' }).click();
+	await page.getByRole('dialog', { name: 'New password for guest' }).getByLabel('Password').fill('another password');
+	await page.getByRole('button', { name: 'Set password' }).click();
+	await expect(page.getByText('Password set.')).toBeVisible();
+	await settings.getByRole('link', { name: 'Backups' }).click();
 	await page.getByRole('button', { name: 'Back up now' }).click();
 	await expect(page.getByText('Backup made and checked')).toBeVisible();
 
 	const other = await (await browser.newContext({ baseURL: server })).newPage();
-	await other.goto('/settings');
+	await other.goto('/?settings=');
 	await expect(other).toHaveURL(/\/login$/);
 	await other.getByLabel('Username').fill('guest');
 	await other.getByLabel('Password').fill('wrong password');
@@ -123,9 +131,10 @@ test('an admin adds someone, who sees only their own feeds', async ({ page, site
 	await other.getByLabel('Password').fill('another password');
 	await other.getByRole('button', { name: 'Log in' }).click();
 	await expect(other.getByText('Follow your first site')).toBeVisible();
-	await other.goto('/settings');
-	await expect(other.getByRole('heading', { name: 'People' })).toHaveCount(0);
+	await other.goto('/?settings=');
+	await expect(other.getByRole('link', { name: 'People' })).toHaveCount(0);
 
+	await settings.getByRole('link', { name: 'Account' }).click();
 	await page.getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
 	await page.getByLabel('Username').fill(USER);
@@ -154,7 +163,7 @@ test('works on a phone, and the app opens without a network', async ({ page, sit
 
 test('the accent color is remembered, adjusted per theme, and can be reset', async ({ page }) => {
 	await setUp(page);
-	await page.goto('/settings');
+	await page.goto('/?settings=');
 	const water = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--water').trim());
 	await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
 	await page.getByText('Light', { exact: true }).click();
@@ -162,7 +171,7 @@ test('the accent color is remembered, adjusted per theme, and can be reset', asy
 	await page.getByTitle('Violet').click();
 	expect(await water()).toBe('#7447c7');
 	// Visible right here, not only on the next page.
-	await expect(page.locator('label', { hasText: 'Light' })).toHaveCSS('background-color', 'rgb(116, 71, 199)');
+	await expect(page.locator('svg[data-theme=light] .fill-water').first()).toHaveCSS('fill', 'rgb(116, 71, 199)');
 	await page.getByText('Dark', { exact: true }).click();
 	const dark = await water();
 	expect(dark).not.toBe('#7447c7');
@@ -176,4 +185,118 @@ test('the accent color is remembered, adjusted per theme, and can be reset', asy
 	await page.reload();
 	await expect(page.getByRole('radio', { name: 'River' })).toBeChecked();
 	expect(await water()).toBe(original);
+});
+
+test('article text can be adjusted while reading, and stays that way', async ({ page, site }) => {
+	await setUp(page);
+	await follow(page, site.url);
+	await page.getByRole('main').getByRole('link', { name: story(1) }).click();
+	const text = page.locator('.prose');
+	await expect(text).toHaveCSS('font-size', '18px');
+	await page.getByRole('button', { name: 'Text options' }).click();
+	await page.getByRole('button', { name: 'Larger text' }).click();
+	await page.getByText('Schibsted').click();
+	await expect(text).toHaveCSS('font-size', '20px');
+	await expect(text).toHaveCSS('font-family', /Schibsted/);
+	// Escape closes the panel first, then the article.
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('button', { name: 'Larger text' })).toBeHidden();
+	await expect(page.getByRole('article')).toBeVisible();
+	await page.getByRole('button', { name: 'Next article' }).click();
+	await expect(page.getByRole('article')).toContainText('Text of story 2.');
+	await page.reload();
+	await expect(text).toHaveCSS('font-size', '20px');
+});
+
+test('settings on a phone open one section at a time', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await setUp(page);
+	await page.goto('/?settings=');
+	await expect(page.getByRole('heading', { name: 'Appearance' })).toBeHidden();
+	for (const name of ['Appearance', 'Feeds', 'Account', 'People', 'Backups', 'Keyboard shortcuts']) {
+		await page.getByRole('link', { name }).click();
+		await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+		await page.getByRole('link', { name: 'Back to settings' }).click();
+	}
+});
+
+test('an article opened by its address is marked read, even if the list loads later', async ({ page, site }) => {
+	await setUp(page);
+	await follow(page, site.url);
+	const href = await page.getByRole('main').getByRole('link', { name: story(3) }).getAttribute('href');
+	await page.route('**/api/v1/articles?*', async (route) => {
+		const response = await route.fetch(); // answered before the article is marked read
+		await new Promise((ok) => setTimeout(ok, 500));
+		await route.fulfill({ response });
+	});
+	await page.goto(href!);
+	await expect(page.getByRole('main').getByRole('link', { name: story(4) })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Keep unread' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('settings open over the reader and give way to Escape, the backdrop and Back', async ({ page, site }) => {
+	await setUp(page);
+	await follow(page, site.url);
+	await page.getByRole('main').getByRole('link', { name: story(2) }).click();
+	await expect(page.getByRole('article')).toContainText('Text of story 2.');
+	const reading = page.url();
+	const settings = page.getByRole('dialog', { name: 'Settings' });
+	const open = async () => {
+		await page.getByRole('link', { name: 'Settings' }).click();
+		await expect(settings).toBeVisible();
+	};
+	await open();
+	await expect(settings).toBeVisible();
+	await expect(page.locator('.prose', { hasText: 'Text of story 2.' })).toBeVisible();
+
+	await settings.getByRole('link', { name: 'People' }).click();
+	await expect(settings.getByRole('heading', { name: 'People' })).toBeVisible();
+	await page.goBack();
+	await expect(settings).toBeHidden();
+	await expect(page).toHaveURL(reading);
+
+	await open();
+	await expect(settings).toBeFocused(); // not its first link
+	await page.keyboard.press('Escape');
+	await expect(settings).toBeHidden();
+	await expect(page).toHaveURL(reading);
+
+	await open();
+	await expect(settings).toBeVisible();
+	await page.mouse.click(5, 5);
+	await expect(settings).toBeHidden();
+	await expect(page.getByRole('article')).toContainText('Text of story 2.');
+});
+
+test('a menu inside settings closes before settings do', async ({ page }) => {
+	await setUp(page);
+	await page.request.post('/api/v1/users', { data: { username: 'guest', password: 'a long password' } });
+	await page.goto('/?settings=people');
+	await page.getByRole('button', { name: 'Options for guest' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Delete account' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('menuitem', { name: 'Delete account' })).toBeHidden();
+	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+});
+
+test('a hidden tab lets go of its connection and catches up when shown', async ({ page, site }) => {
+	await setUp(page);
+	await follow(page, site.url);
+	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
+	const show = (visible: boolean) =>
+		page.evaluate((visible) => {
+			Object.defineProperty(document, 'hidden', { value: !visible, configurable: true });
+			document.dispatchEvent(new Event('visibilitychange'));
+		}, visible);
+	await show(false);
+	site.items.unshift({ title: 'Missed story', body: '<p>Text.</p>', date: new Date() });
+	await page.request.post('/api/v1/feeds/refresh');
+	await expect
+		.poll(async () => (await (await page.request.get('/api/v1/feeds')).json()).feeds[0].unread)
+		.toBe(81);
+	await expect(page.getByRole('button', { name: /^Show .* new article/ })).toBeHidden();
+	await show(true);
+	await page.getByRole('button', { name: 'Show 1 new article' }).click();
+	await expect(page.getByRole('main').getByRole('link', { name: /Missed story/ })).toBeVisible();
 });

@@ -1,5 +1,7 @@
 class Toasts {
 	message = $state('');
+	/** True while a dialog shows the messages itself. */
+	inDialog = $state(false);
 	#timer = 0;
 
 	show(message: string) {

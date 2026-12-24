@@ -13,7 +13,7 @@ A rill is a small stream. In the list view, one runs down the left edge and show
 | A bend towards an article | It is open |
 | An orange pebble | It is starred |
 
-This is the one expressive element. Everything around it stays quiet. Think twice before adding decoration that does not carry information.
+This is the one expressive element, and the strongest color on the page. Everything around it stays quiet: a selected feed or article gets a soft tint of the accent (`water-pale`), never the full color. Think twice before adding decoration that does not carry information.
 
 `streamPath` in `web/src/lib/rows.ts` draws it, one piece per row. Screen readers get the same facts as text.
 
@@ -67,6 +67,15 @@ Both are included in the app, so nothing loads from a font service. Other script
 | Up to 1023 px | One thing at a time; feeds in a drawer |
 | 1024 to 1279 px | List and article; feeds in a drawer |
 | From 1280 px | Feeds, list and article |
+
+Settings are a window over the app from 768 px, and fill the screen below that.
+
+## Controls
+
+- A choice between a few options is a `Segments` switch that shows all of them. Do not use an icon that changes meaning when clicked.
+- Icons stand alone only when they are widely known, such as search, close or share. Others get words next to them where there is room.
+- Settings that change how things look show the result: the theme choices are small drawings of the app in that theme (`data-theme` works on any element), and sample text follows the text options.
+- In the grid, pictures fill the space the text leaves. A card without a picture uses a larger headline.
 
 ## Ground rules
 

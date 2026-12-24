@@ -117,10 +117,31 @@ export const api = {
 		return body;
 	},
 
-	/** Calls back when feeds were refreshed. Reconnects by itself. */
-	onFeedUpdated(fn: (e: { feed_id: number; new_articles: number }) => void): () => void {
-		const source = new EventSource(base() + '/events', { withCredentials: true });
-		source.addEventListener('feed.updated', (e) => fn(JSON.parse(e.data)));
-		return () => source.close();
+	/**
+	 * Calls back when feeds were refreshed, and once with nothing when the tab is
+	 * shown again. Hidden tabs let go of their connection: browsers allow about six
+	 * per server, so a few forgotten tabs would otherwise block all others.
+	 */
+	onFeedUpdated(fn: (e?: { feed_id: number; new_articles: number }) => void): () => void {
+		let source: EventSource | undefined;
+		const connect = () => {
+			source = new EventSource(base() + '/events', { withCredentials: true });
+			source.addEventListener('feed.updated', (e) => fn(JSON.parse(e.data)));
+		};
+		const onvisibility = () => {
+			if (document.hidden) {
+				source?.close();
+				source = undefined;
+			} else if (!source) {
+				connect();
+				fn();
+			}
+		};
+		if (!document.hidden) connect();
+		document.addEventListener('visibilitychange', onvisibility);
+		return () => {
+			document.removeEventListener('visibilitychange', onvisibility);
+			source?.close();
+		};
 	}
 };

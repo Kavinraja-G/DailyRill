@@ -27,7 +27,8 @@
 /* Neutral graphite, so that the accent and the articles bring the color. The
    names come from a stream: chalk to read on, banks beside it, the dry bed, the
    water, and an orange kingfisher. accent.ts repeats --chalk and --bank. */
-:root {
+:root,
+[data-theme='dark'] {
 	color-scheme: dark;
 	--chalk: #17181c;
 	--bank: #101114;
@@ -39,7 +40,8 @@
 	--kingfisher: #f5945c;
 	--danger: #ff8f9c;
 }
-:root[data-theme='light'] {
+/* Also works on part of a page: Settings draws a small app in each theme. */
+[data-theme='light'] {
 	color-scheme: light;
 	--chalk: #fbfbfc;
 	--bank: #eeeff2;
@@ -60,7 +62,7 @@
 	--color-ink: var(--ink);
 	--color-ink-soft: var(--ink-soft);
 	--color-water: var(--water);
-	--color-water-pale: color-mix(in srgb, var(--water) 16%, var(--chalk));
+	--color-water-pale: color-mix(in srgb, var(--water) 20%, var(--chalk));
 	--color-kingfisher: var(--kingfisher);
 	--color-danger: var(--danger);
 	--font-sans: 'Schibsted Grotesk', system-ui, sans-serif;
@@ -133,6 +135,10 @@
 		border-radius: 0.5rem;
 		color: var(--ink-soft);
 	}
+	.icon-btn:disabled {
+		opacity: 0.35;
+		pointer-events: none;
+	}
 	.icon-btn:hover {
 		background: var(--bank-deep);
 		color: var(--ink);
@@ -155,8 +161,8 @@
 
 /* Article bodies come from the server as sanitised HTML without classes. */
 .prose {
-	font-family: var(--font-serif);
-	font-size: 1.125rem;
+	font-family: var(--article-font, var(--font-serif));
+	font-size: var(--article-size, 1.125rem);
 	line-height: 1.7;
 	overflow-wrap: break-word;
 }
@@ -170,10 +176,10 @@
 	margin-top: 1.8em;
 }
 .prose :is(h1, h2) {
-	font-size: 1.375rem;
+	font-size: 1.25em;
 }
 .prose :is(h3, h4) {
-	font-size: 1.125rem;
+	font-size: 1.05em;
 }
 .prose a {
 	color: var(--water);
@@ -214,7 +220,7 @@
 }
 .prose :is(pre, code) {
 	font-family: ui-monospace, Menlo, Consolas, monospace;
-	font-size: 0.9rem;
+	font-size: 0.85em;
 }
 .prose pre {
 	overflow-x: auto;
