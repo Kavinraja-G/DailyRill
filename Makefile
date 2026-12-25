@@ -12,7 +12,7 @@ WEB_DEPS := $(if $(filter 0,$(WEB)),,web/node_modules)
 BENCH_FLAGS ?=
 
 .DEFAULT_GOAL := build
-.PHONY: build web bin run dev test test-postgres test-kubernetes check e2e bench release docker clean help
+.PHONY: build web bin run dev test test-postgres test-kubernetes check e2e bench release release-notes docker clean help
 
 build: web bin ## Build the web app and bin/dailyrill (default)
 
@@ -76,6 +76,15 @@ release: web ## Binaries for all platforms and SHA256SUMS in release/
 	done
 	cd release && $(SHA256) dailyrill-* > SHA256SUMS
 
+release-notes: ## Check that VERSION is ready to be released, and print its notes
+	@v='$(VERSION)'; v=$${v#v}; \
+	grep -q "/dailyrill:$$v$$" deploy/kubernetes/base/deployment.yaml || \
+		{ echo "deploy/kubernetes/base/deployment.yaml does not use version $$v" >&2; exit 1; }; \
+	awk -v v="$$v" ' \
+		$$1 == "##" { on = $$2 == v && $$3 == "-" && $$4 ~ /^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$$/; next } \
+		on && (NF || found) { print; found = 1 } \
+		END { if (!found) { print "CHANGELOG.md has no notes under \"## " v " - <date>\"" > "/dev/stderr"; exit 1 } }' CHANGELOG.md
+
 docker: ## Build the container image (IMAGE=name)
 	docker build --build-arg VERSION=$(VERSION) --build-arg WEB=$(WEB) -t $(IMAGE) .
 
@@ -83,4 +92,4 @@ clean: ## Remove build output (not data/)
 	rm -rf bin release web/dist/app web/.svelte-kit
 
 help: ## List targets
-	@grep -E '^[a-z0-9-]+:.*##' Makefile | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*##' Makefile | awk -F':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'

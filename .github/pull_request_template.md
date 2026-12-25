@@ -18,5 +18,6 @@
 - [ ] There is a test that fails without this change
 - [ ] `make check` and `make test` pass
 - [ ] The documentation is up to date
+- [ ] People will notice this: there is a line in `CHANGELOG.md`
 - [ ] Changed queries or tables: tested on SQLite and Postgres
 - [ ] Changed the web app: screenshots are attached, on a phone size too

@@ -63,7 +63,7 @@ If the route takes the id of something, add it to the isolation test in `interna
 
 The tables are in `internal/store/migrations`, once for SQLite and once for Postgres. Change both.
 
-There is no release yet, so for now edit `0001_init.sql` and start with a fresh data folder. From the first release on, each change gets a file of its own; see [Changing the schema](docs/data-model.md#changing-the-schema).
+Until version 0.1.0 is out, edit `0001_init.sql` and start with a fresh data folder. After that, each change gets a file of its own, because other people have databases by then; see [Changing the schema](docs/data-model.md#changing-the-schema).
 
 ## Tests
 
@@ -78,6 +78,25 @@ There is no release yet, so for now edit `0001_init.sql` and start with a fresh 
 | Whole app | `web/e2e` | Each test starts its own server and its own site to follow |
 
 Tests that use a database run on SQLite, or on Postgres if `DAILYRILL_TEST_POSTGRES` is set. If you change a query, run both. Write `?` for values and stay within what both databases understand; `internal/store/db.go` explains the rest.
+
+## Releasing
+
+1. Choose the version. [CHANGELOG.md](CHANGELOG.md) says what the numbers mean.
+2. In `CHANGELOG.md`, rename "Unreleased" to the version and date, such as `## 0.2.0 - 2027-02-10`, and add an empty "Unreleased" above it. If people have to do anything, start with **Before you update**.
+3. Set the version in `deploy/kubernetes/base/deployment.yaml` and in the example in `docs/kubernetes.md`.
+4. Check it. This prints the notes as they will be published, or says what is missing:
+
+   ```sh
+   make release-notes VERSION=v0.2.0
+   ```
+5. Commit, merge into `main`, and push the tag:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+GitHub then runs all tests, and publishes the programs for all systems, the container image, and the notes.
 
 ## Style
 

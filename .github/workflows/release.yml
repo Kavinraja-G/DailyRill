@@ -8,7 +8,16 @@ permissions:
   contents: read
 
 jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: make release-notes VERSION="$GITHUB_REF_NAME"
+
   test:
+    needs: notes
     uses: ./.github/workflows/ci.yml
 
   binaries:
@@ -29,7 +38,8 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: make release VERSION="$GITHUB_REF_NAME"
-      - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --generate-notes
+      - run: make release-notes VERSION="$GITHUB_REF_NAME" > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --notes-file notes.md --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
 

@@ -27,7 +27,7 @@ These ideas decide what fits. [Design decisions](docs/decisions.md) has the reas
 1. Fork the repository and create a branch from `main`. [DEVELOPMENT.md](DEVELOPMENT.md) helps you get started.
 2. Change one thing. Two topics are easier to review as two pull requests.
 3. Add a test that fails without your change.
-4. Update the documentation if something works differently now.
+4. Update the documentation if something works differently now. If people will notice the change, add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md). Write it for those who use DailyRill, not for those who program it.
 5. Run the checks:
 
    | When | Command |
