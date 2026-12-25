@@ -1,0 +1,8 @@
+# What both variants share. Apply ../sqlite or ../postgres, not this.
+resources:
+  - deployment.yaml
+  - service.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/name: dailyrill
+    includeSelectors: true

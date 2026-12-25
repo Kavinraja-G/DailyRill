@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Kavinraja-G/DailyRill/internal/auth"
@@ -37,10 +36,10 @@ type Deps struct {
 
 type server struct {
 	Deps
-	logins *auth.Limiter
-	// attempts makes checking and counting a login attempt one step.
-	attempts sync.Mutex
-	routes   []string
+	// logins holds a slot for each login being checked. The database handles one
+	// write at a time, so a flood of logins must not fill its queue.
+	logins chan struct{}
+	routes []string
 }
 
 type (
@@ -54,7 +53,7 @@ func New(d Deps) http.Handler {
 }
 
 func build(d Deps) (http.Handler, *server) {
-	s := &server{Deps: d, logins: auth.NewLimiter()}
+	s := &server{Deps: d, logins: make(chan struct{}, 4)}
 	mux := http.NewServeMux()
 	public := func(route string, h publicHandler) {
 		s.routes = append(s.routes, route)
@@ -125,13 +124,20 @@ func build(d Deps) (http.Handler, *server) {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, &apiError{http.StatusNotFound, "not_found", "There is no such API address."})
 	})
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.Store.Ping(r.Context()); err != nil {
+	// Alive says that this process works; restarting it would not bring back a
+	// database that is down. Ready says that it can also serve requests.
+	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	ready := func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if err := s.Store.Ping(ctx); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		w.Write([]byte("ok\n"))
-	})
+	}
+	mux.HandleFunc("GET /readyz", ready)
+	mux.HandleFunc("GET /healthz", ready)
 	mux.Handle("/", webHandler(d.Web))
 
 	csrf := http.NewCrossOriginProtection()

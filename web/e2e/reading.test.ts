@@ -337,3 +337,20 @@ test('live updates come back after a proxy answered with an error page', async (
 	await page.getByRole('button', { name: 'Show 1 new article' }).click();
 	await expect(page.getByRole('main').getByRole('link', { name: /After the outage/ })).toBeVisible();
 });
+
+test('files missing during an update do not break the page', async ({ browser, server }) => {
+	// The service worker would hide the problem. It needs HTTPS, so many people do not have it.
+	const page = await (await browser.newContext({ baseURL: server, serviceWorkers: 'block' })).newPage();
+	await setUp(page);
+	const fail = async (pattern: string, times: number) => {
+		await page.route(pattern, (route) => route.fulfill({ status: 404, body: 'not found' }), { times });
+	};
+	await fail('**/_app/immutable/entry/start*', 2);
+	await page.goto(server);
+	await expect(page.getByText('Follow your first site')).toBeVisible({ timeout: 15_000 });
+
+	// The same for a part that loads later: Settings open after the reload.
+	await fail('**/_app/immutable/chunks/*', 1);
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 15_000 });
+});

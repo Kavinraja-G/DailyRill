@@ -35,8 +35,9 @@ var migrationFiles embed.FS
 // Store is safe for concurrent use. Writes share a single connection and queue
 // in Go: SQLite allows only one at a time, and Postgres follows the same rule.
 type Store struct {
-	w, r *database
-	dir  string // empty with Postgres
+	w, r    *database
+	dir     string // of SQLite
+	address string // of Postgres
 
 	backups backupState
 }

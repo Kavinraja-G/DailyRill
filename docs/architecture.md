@@ -50,6 +50,24 @@ flowchart LR
 
 Icons take their own path beside this, so a slow site never delays articles. After a feed loads, the scheduler looks up its website's icon (`feed.Icon`) and stores it. It looks again after 30 days, or after 7 if the site had none.
 
+## Several servers on one Postgres
+
+```mermaid
+flowchart LR
+  browsers[Browsers] --> A & B
+  A[Server A, the leader] -->|fetches feeds| sites[Websites]
+  A <--> db[(Postgres)]
+  B[Server B] <--> db
+```
+
+All servers answer requests. The one that holds a lock in Postgres is the leader and also runs the scheduler (`Lead` in `internal/store/postgres.go`). When its connection ends, for whatever reason, another gets the lock.
+
+Events travel through Postgres (`Notify` and `Listen`), so a browser on server B hears what server A fetched. Events may get lost when a connection breaks. That is why they only say "look again" and never carry data that someone relies on.
+
+**Nothing that matters may live only in one server's memory.** The next request may reach another server, and this one may be gone. Login attempts and pending OIDC logins are in the database for that reason. Limits that protect the server itself, such as hashing two passwords at a time, stay in memory.
+
+With SQLite there is exactly one server. It runs the same code, and is always the leader.
+
 ## How a request is handled
 
 `internal/api/server.go` lists every route in one place and marks it `public`, `user` or `admin`. The wrapper loads the user from the session before the handler runs. Handlers pass the user's id to every store method, and each query filters by it. A test calls every route as the wrong user to make sure of that.
@@ -82,7 +100,7 @@ Lists of any length stay fast because only visible rows exist on the page. Row h
 | A desktop or mobile app | Wrap the web app, and give `platform.ts` native versions. Accept a token beside the cookie in `currentUser` (`internal/api/account.go`); sessions are already plain tokens. |
 | Another client API, such as Google Reader | Add a package beside `internal/api` that calls the same store methods |
 | Webhooks or plugins | Subscribe to `internal/events`. It only sends events per user today; add a way to subscribe to all |
-| Several servers on one Postgres | Share what is in memory today: login throttling, pending OIDC logins, events, and which feeds are being fetched. Then allow parallel writes; `write` in `internal/store/store.go` relies on there being one |
+| More speed for writing | Allow parallel writes on Postgres. Today `write` in `internal/store/store.go` lets one transaction write at a time, over all servers, and much code relies on that |
 | Another way to log in | Verify the person, then call `startSession`, as the password and OIDC handlers do |
 
 We add an interface when a second implementation arrives, not before.

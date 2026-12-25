@@ -1,0 +1,8 @@
+# Any number of equal copies that share a Postgres database, which you provide.
+# The secret "dailyrill" must hold its address; see docs/kubernetes.md.
+resources:
+  - ../base
+  - disruption-budget.yaml
+  # - ../ingress.yaml
+patches:
+  - path: deployment.yaml

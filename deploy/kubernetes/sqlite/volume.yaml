@@ -1,0 +1,12 @@
+# Use storage on a disk (block storage or a local disk), not NFS or SMB: SQLite
+# can lose data on network file systems. Set storageClassName if your default
+# class is one of those.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dailyrill
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

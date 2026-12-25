@@ -16,6 +16,8 @@ erDiagram
   articles ||--|| article_search : "is indexed in"
 ```
 
+`login_attempts` and `oidc_logins` hold short-lived data for logging in, and are cleaned up as they are used.
+
 ## Things worth knowing
 
 **Every user's data is separate.** Two people who follow the same site each have their own feed and article rows. This costs some duplicate storage and fetching. In return, queries, deletion and privacy stay simple.
@@ -46,4 +48,4 @@ A folder list takes one page from each of its feeds and merges them. Its cost de
 
 ## Changing the schema
 
-Add `NNNN_name.sql` with the next number to both folders. Never edit a migration that has been released. On start-up, DailyRill backs up a SQLite database, then applies each new file in its own transaction. `PRAGMA user_version`, or the table `schema_version` in Postgres, holds the current number. An older program refuses to open a newer database.
+Add `NNNN_name.sql` with the next number to both folders. Never edit a migration that has been released. During an update, servers of the version before still work with the new schema, so add things first and remove old ones a release later. On start-up, DailyRill backs up a SQLite database, then applies each new file in its own transaction. `PRAGMA user_version`, or the table `schema_version` in Postgres, holds the current number. An older program refuses to open a newer database.

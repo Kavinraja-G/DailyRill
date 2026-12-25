@@ -11,7 +11,10 @@ One file, no second service, and transactions that survive a power cut. One proc
 ## Postgres as an option
 For people who already run it, or whose data must live on another machine. Both databases run the same queries, with small differences handled in `internal/store/db.go` and `search.go`. Two separate stores would drift apart.
 
-DailyRill writes one transaction at a time to Postgres too. This keeps the rules that the code relies on, such as article ids becoming visible in order, and rules out a whole class of errors that would only show up under load. Reading happens in parallel. **Reconsider** when several servers should share one database.
+DailyRill writes one transaction at a time to Postgres too. This keeps the rules that the code relies on, such as article ids becoming visible in order, and rules out a whole class of errors that would only show up under load. Reading happens in parallel. **Reconsider** if writing ever becomes the bottleneck.
+
+## Several servers without Redis
+Postgres already offers what they need to work together: locks to agree on one that fetches, and messages to tell each other what happened. Another service would be one more thing to run and to fail. Only one server fetches at a time, because that is simple and has been fast enough.
 
 ## No shared articles between users
 See [Data model](data-model.md). **Reconsider** if large installs follow mostly the same feeds.

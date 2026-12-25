@@ -27,7 +27,8 @@ DAILYRILL_DATABASE_URL=postgres://user:password@host:5432/dailyrill?sslmode=veri
 - Postgres 15 or newer. DailyRill creates its tables in an empty database, and only needs to own that database.
 - To keep the password out of the environment, put the address into a file and set `DAILYRILL_DATABASE_URL_FILE` to its path.
 - Add `search_path=name` to the address to use a schema other than `public`. The schema must exist.
-- One DailyRill server per database. A second one refuses to start.
+- Several DailyRill servers can share one database. See [Kubernetes](kubernetes.md#how-several-copies-work-together).
+- Connect directly or through a pooler in session mode, not through PgBouncer's transaction mode.
 - **DailyRill does not back up Postgres.** See [Backups and upgrades](operations.md#postgres).
 - Data does not move between SQLite and Postgres by itself. A new Postgres database starts empty.
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -37,8 +38,8 @@ func TestLoginThrottle(t *testing.T) {
 	}
 	w := try("192.0.2.1:2000", "198.51.100.99", login)
 	expect("locked, even with the right password", w, 429)
-	if w.Header().Get("Retry-After") != "30" {
-		t.Error("Retry-After", w.Header().Get("Retry-After"))
+	if n, _ := strconv.Atoi(w.Header().Get("Retry-After")); n < 25 || n > 30 { // some of it has passed
+		t.Error("Retry-After", n)
 	}
 	expect("the name in capitals", try("192.0.2.1:1", "", strings.Replace(badLogin, "root", " ROOT ", 1)), 429)
 	expect("another address is not locked out", try("192.0.2.2:1", "", login), 200)

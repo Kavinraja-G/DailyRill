@@ -1,15 +1,19 @@
 package store
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/Kavinraja-G/DailyRill/internal/events"
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/pgtest"
 )
@@ -53,22 +57,9 @@ func TestPostgresUpgrade(t *testing.T) {
 	}
 }
 
-func TestPostgresOpensOnceAtATime(t *testing.T) {
+func TestPostgresStartsTogether(t *testing.T) {
 	t.Parallel()
 	address := pgAddress(t)
-	unlock, err := LockPostgres(ctx, address)
-	check(t, err)
-	if _, err := LockPostgres(ctx, address); err == nil {
-		t.Fatal("two servers got the lock")
-	}
-	other, err := LockPostgres(ctx, pgtest.New(t, os.Getenv("DAILYRILL_TEST_POSTGRES")))
-	check(t, err) // another installation in the same database
-	other()
-	unlock()
-	unlock, err = LockPostgres(ctx, address)
-	check(t, err)
-	unlock()
-
 	// Several processes may start on an empty database together.
 	var wg sync.WaitGroup
 	for range 5 {
@@ -271,4 +262,111 @@ func TestSearchPagesAcrossTheWindow(t *testing.T) {
 			t.Errorf("%+v: %d of %d articles", q, len(seen), want)
 		}
 	}
+}
+
+func TestLeadership(t *testing.T) {
+	t.Parallel()
+	address := pgAddress(t)
+	log := slog.New(slog.DiscardHandler)
+	var working, most atomic.Int32
+	began := make(chan int, 10)
+	type server struct {
+		*Store
+		stop func()
+	}
+	var servers []server
+	for i := range 3 {
+		s, err := OpenPostgres(ctx, address)
+		check(t, err)
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.Lead(runCtx, log, func(ctx context.Context) {
+				most.Store(max(most.Load(), working.Add(1)))
+				began <- i
+				<-ctx.Done()
+				working.Add(-1)
+			})
+		}()
+		stop := sync.OnceFunc(func() { cancel(); <-done; s.Close() })
+		defer stop()
+		servers = append(servers, server{s, stop})
+	}
+	next := func() int {
+		t.Helper()
+		select {
+		case i := <-began:
+			return i
+		case <-time.After(3 * leaderCheck):
+			t.Fatal("nobody took over")
+			return 0
+		}
+	}
+	first := next()
+	servers[first].stop() // a normal stop
+	second := next()
+	if second == first {
+		t.Fatal("a stopped server took over")
+	}
+	// The connection breaks: the leader must stop working, and someone must go on.
+	_, err := servers[3-first-second].r.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND ((classid::bigint << 32) | objid::bigint) = "+pgServerLock)
+	check(t, err)
+	next()
+	time.Sleep(leaderCheck + time.Second)
+	if n := working.Load(); n != 1 {
+		t.Errorf("%d servers at work", n)
+	}
+}
+
+func TestMessagesReachEveryServer(t *testing.T) {
+	t.Parallel()
+	address := pgAddress(t)
+	runCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	log := slog.New(slog.DiscardHandler)
+	var stores []*Store
+	var buses []*events.Bus
+	var inboxes []<-chan events.Event
+	receive := func(i int, want string) {
+		t.Helper()
+		for {
+			select {
+			case e := <-inboxes[i]:
+				if data, _ := json.Marshal(e.Data); e.Name == events.FeedUpdated && string(data) == want {
+					return
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("server %d did not hear %s", i, want)
+			}
+		}
+	}
+	for i := range 2 {
+		s, err := OpenPostgres(ctx, address)
+		check(t, err)
+		defer s.Close()
+		b := events.NewBus()
+		inbox, _ := b.Subscribe(5)
+		stores, buses, inboxes = append(stores, s), append(buses, b), append(inboxes, inbox)
+		wg.Go(func() { b.Connect(runCtx, s, log) })
+		receive(i, "{}") // connected
+	}
+	buses[0].Publish(events.Event{Name: events.FeedUpdated, UserID: 6, Data: events.FeedUpdate{FeedID: 1}}) // not for us
+	buses[0].Publish(events.Event{Name: events.FeedUpdated, UserID: 5, Data: events.FeedUpdate{FeedID: 2, NewArticles: 3}})
+	for i := range inboxes {
+		if e := <-inboxes[i]; e.UserID != 5 {
+			t.Errorf("server %d got someone else's event", i)
+		} else if data, _ := json.Marshal(e.Data); string(data) != `{"feed_id":2,"new_articles":3}` {
+			t.Errorf("server %d got %s", i, data)
+		}
+	}
+	// After a lost connection everyone is told to look again.
+	_, err := stores[0].r.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN %' || md5(current_schema()) || '%'")
+	check(t, err)
+	receive(0, "{}")
+	receive(1, "{}")
+	buses[1].Publish(events.Event{Name: events.FeedUpdated, UserID: 5, Data: events.FeedUpdate{FeedID: 9}})
+	receive(0, `{"feed_id":9,"new_articles":0}`)
 }

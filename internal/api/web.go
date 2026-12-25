@@ -44,6 +44,7 @@ func webHandler(files fs.FS) http.Handler {
 		info, err := fs.Stat(files, name)
 		if err != nil || info.IsDir() {
 			if strings.HasPrefix(name, "_app/") {
+				w.Header().Set("Cache-Control", "no-store") // another version may have it
 				http.NotFound(w, r)
 				return
 			}

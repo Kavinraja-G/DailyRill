@@ -41,19 +41,23 @@ type Scheduler struct {
 	bus     *events.Bus
 	log     *slog.Logger
 	workers int
-	wake    chan struct{}
 
 	iconWake chan struct{}
 }
 
 func New(st *store.Store, f Fetcher, bus *events.Bus, log *slog.Logger, workers int) *Scheduler {
-	return &Scheduler{store: st, fetcher: f, bus: bus, log: log, workers: workers, wake: make(chan struct{}, 1), iconWake: make(chan struct{}, 1)}
+	return &Scheduler{store: st, fetcher: f, bus: bus, log: log, workers: workers, iconWake: make(chan struct{}, 1)}
 }
 
-// Wake makes the scheduler look for due feeds now.
+// Wake makes the scheduler look for due feeds now. The one that is running may
+// be in another copy of the server.
 func (s *Scheduler) Wake() {
+	s.bus.Publish(events.Event{Name: events.FeedsDue, UserID: events.System})
+}
+
+func (s *Scheduler) wakeIcons() {
 	select {
-	case s.wake <- struct{}{}:
+	case s.iconWake <- struct{}{}:
 	default:
 	}
 }
@@ -71,6 +75,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 	)
 	defer wg.Wait()
 	defer tick.Stop()
+	wake, cancel := s.bus.Subscribe(events.System)
+	defer cancel()
 	wg.Go(func() { s.runIcons(ctx) })
 	for {
 		if reload || len(queue) == 0 {
@@ -112,8 +118,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 			}
 		case <-tick.C:
 			reload = true
-		case <-s.wake:
+		case <-wake:
 			reload = true
+			s.wakeIcons()
 		}
 	}
 }
@@ -123,9 +130,15 @@ func (s *Scheduler) fetch(ctx context.Context, f store.Feed) {
 	if ctx.Err() != nil {
 		return // shutting down, not the feed's fault
 	}
-	if _, err := s.save(ctx, f, res, err); err != nil && !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
+	if _, err := s.save(ctx, f, res, err); err != nil && !harmless(err) && ctx.Err() == nil {
 		s.log.Error("could not save feed", "feed", f.ID, "error", err)
 	}
+}
+
+// harmless errors mean that someone unfollowed the feed meanwhile, or that two
+// copies of the server fetched it at the same moment while one took over.
+func harmless(err error) bool {
+	return errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrConflict)
 }
 
 // Subscribe fetches url and, if it is a feed, adds it with its articles.
@@ -148,6 +161,7 @@ func (s *Scheduler) Subscribe(ctx context.Context, userID int64, address, title 
 	if _, err := s.save(ctx, f, res, nil); err != nil {
 		return f, err
 	}
+	s.Wake() // for the icon
 	return s.store.Feed(ctx, userID, f.ID)
 }
 
@@ -167,10 +181,7 @@ func (s *Scheduler) save(ctx context.Context, f store.Feed, res *feed.Result, fe
 	}
 	added, err := s.store.SaveFetch(ctx, out)
 	if err == nil {
-		select {
-		case s.iconWake <- struct{}{}:
-		default:
-		}
+		s.wakeIcons()
 		s.bus.Publish(events.Event{Name: events.FeedUpdated, UserID: f.UserID, Data: events.FeedUpdate{FeedID: f.ID, NewArticles: added}})
 	}
 	return added, err

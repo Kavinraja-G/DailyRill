@@ -26,6 +26,32 @@
 				if (t === 'light') document.querySelector('meta[name=theme-color]').content = '#eeeff2';
 			})();
 		</script>
+		<script>
+			// During an update, this page and its scripts may come from two versions of
+			// the server, and some files are then missing. Try again a few times.
+			(function () {
+				var key = 'dailyrill.reloads';
+				function again(e) {
+					var reason = e.reason && String(e.reason.message);
+					if (e.type === 'unhandledrejection' && !/import|module/i.test(reason)) return;
+					try {
+						var n = Number(sessionStorage.getItem(key));
+						if (n >= 5) return;
+						sessionStorage.setItem(key, n + 1);
+						setTimeout(function () {
+							location.reload();
+						}, 1000 * (n + 1));
+					} catch (e) {}
+				}
+				addEventListener('unhandledrejection', again);
+				addEventListener('vite:preloadError', again);
+				setTimeout(function () {
+					try {
+						sessionStorage.removeItem(key);
+					} catch (e) {}
+				}, 30000);
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

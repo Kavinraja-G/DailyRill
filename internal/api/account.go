@@ -97,8 +97,15 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	// Counted per address and name, never per name alone: otherwise anyone
 	// could lock a user out by guessing badly.
 	key := s.clientIP(r) + "\x00" + strings.ToLower(strings.TrimSpace(in.Username))
+	release, err := s.loginSlot(r)
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Counted before the slow check, so parallel guesses all count.
-	if wait, ok := s.attempt(key); !ok {
+	if wait, err := s.Store.Attempt(r.Context(), key, time.Now()); err != nil {
+		return err
+	} else if wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		return &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many attempts. Try again in " + wait.Round(time.Second).String() + "."}
 	}
@@ -113,21 +120,23 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if !ok || u.Disabled {
 		return &apiError{http.StatusUnauthorized, "wrong_credentials", "The username or password is wrong."}
 	}
-	s.logins.Reset(key)
+	if err := s.Store.ForgetAttempts(r.Context(), key); err != nil {
+		return err
+	}
 	if err := s.startSession(w, r, u); err != nil {
 		return err
 	}
 	return writeJSON(w, http.StatusOK, u)
 }
 
-// attempt counts one password guess for key, unless key has to wait.
-func (s *server) attempt(key string) (wait time.Duration, ok bool) {
-	s.attempts.Lock()
-	defer s.attempts.Unlock()
-	if wait, ok = s.logins.Check(key); ok {
-		s.logins.Fail(key)
+// loginSlot waits until few enough logins are being checked.
+func (s *server) loginSlot(r *http.Request) (release func(), err error) {
+	select {
+	case s.logins <- struct{}{}:
+		return func() { <-s.logins }, nil
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
 	}
-	return wait, ok
 }
 
 func (s *server) startSession(w http.ResponseWriter, r *http.Request, u store.User) error {
@@ -190,6 +199,11 @@ func (s *server) oidcStart(w http.ResponseWriter, r *http.Request) error {
 		}
 		linkTo = u.ID
 	}
+	release, err := s.loginSlot(r)
+	if err != nil {
+		return err
+	}
+	defer release()
 	target, state, err := s.OIDC.Start(r.Context(), linkTo)
 	if err != nil {
 		s.Log.Error("could not reach the OIDC provider", "error", err)
@@ -282,7 +296,14 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u store.
 	}
 	if u.HasPassword {
 		key := "password\x00" + strconv.FormatInt(u.ID, 10)
-		if _, ok := s.attempt(key); !ok {
+		release, err := s.loginSlot(r)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if wait, err := s.Store.Attempt(r.Context(), key, time.Now()); err != nil {
+			return err
+		} else if wait > 0 {
 			return &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many attempts. Try again later."}
 		}
 		ok, err := auth.VerifyPassword(r.Context(), u.PasswordHash, in.Current)
@@ -292,7 +313,9 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u store.
 		if !ok {
 			return &apiError{http.StatusForbidden, "wrong_password", "Your current password is wrong."}
 		}
-		s.logins.Reset(key)
+		if err := s.Store.ForgetAttempts(r.Context(), key); err != nil {
+			return err
+		}
 	}
 	hash, err := s.hash(r, in.New)
 	if err != nil {

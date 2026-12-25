@@ -133,7 +133,7 @@ func (p *fakeProvider) authorize(t *testing.T, redirect string) string {
 func (p *fakeProvider) client(cfg OIDCConfig) *OIDC {
 	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = p.URL, "client", "secret"
 	cfg.RedirectURL = "http://app.example/callback"
-	return NewOIDC(cfg)
+	return NewOIDC(cfg, memory{})
 }
 
 func login(t *testing.T, p *fakeProvider, o *OIDC) (*Identity, error) {
@@ -251,16 +251,6 @@ func TestOIDCState(t *testing.T) {
 	bad("expired", state, state, code)
 }
 
-func TestOIDCPendingBounded(t *testing.T) {
-	o := NewOIDC(OIDCConfig{})
-	for i := range maxPending + 5 {
-		o.remember(&pendingLogin{state: "s" + big.NewInt(int64(i)).String()})
-	}
-	if len(o.pending) != maxPending || o.order.Len() != maxPending || o.take("s0") != nil {
-		t.Fatalf("size %d/%d", len(o.pending), o.order.Len())
-	}
-}
-
 func TestOIDCProviderRecovers(t *testing.T) {
 	p := newFakeProvider(t)
 	p.down = true
@@ -344,8 +334,25 @@ func TestSignupAllowed(t *testing.T) {
 		{"either: neither", both, verified("a@other.com"), false},
 	}
 	for _, c := range cases {
-		if got := NewOIDC(c.cfg).SignupAllowed(&c.id); got != c.want {
+		if got := NewOIDC(c.cfg, nil).SignupAllowed(&c.id); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
 		}
 	}
+}
+
+// memory stands in for the database.
+type memory map[string]PendingLogin
+
+func (m memory) SavePending(_ context.Context, state string, p PendingLogin, _ time.Time) error {
+	m[state] = p
+	return nil
+}
+
+func (m memory) TakePending(_ context.Context, state string) (PendingLogin, error) {
+	p, ok := m[state]
+	delete(m, state)
+	if !ok {
+		return p, errors.New("unknown")
+	}
+	return p, nil
 }

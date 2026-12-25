@@ -1,0 +1,7 @@
+# One copy with its data in a volume. Enough for almost everyone.
+resources:
+  - ../base
+  - volume.yaml
+  # - ../ingress.yaml
+patches:
+  - path: deployment.yaml

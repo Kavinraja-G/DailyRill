@@ -65,4 +65,4 @@ If password login is off, set `DAILYRILL_PASSWORD_LOGIN=true` and restart.
 
 ## Health
 
-`GET /healthz` answers 200 when the database can be read. `dailyrill healthcheck` does the same from the command line; the container uses it.
+`GET /readyz` answers 200 when the database can be read, and `GET /livez` whenever the program runs. `GET /healthz` is the same as `/readyz`. `dailyrill healthcheck` does the same from the command line; the container uses it.

@@ -43,6 +43,14 @@ jobs:
           go-version-file: go.mod
       - run: make test-postgres PG_IMAGE=postgres:${{ matrix.version }}-alpine
 
+  kubernetes:
+    runs-on: ubuntu-latest # has docker, kubectl and kind
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: make test-kubernetes
+
   release-build:
     runs-on: ubuntu-latest
     steps:

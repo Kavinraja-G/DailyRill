@@ -30,6 +30,25 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user ON sessions(user_id);
 CREATE INDEX sessions_expiry ON sessions(expires_at);
 
+-- Failed logins, by a digest of address and name.
+CREATE TABLE login_attempts (
+  key           TEXT PRIMARY KEY,
+  failures      INTEGER NOT NULL,
+  last_at       INTEGER NOT NULL,
+  blocked_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX login_attempts_last ON login_attempts (last_at);
+
+-- OIDC logins on their way to the provider and back.
+CREATE TABLE oidc_logins (
+  state        TEXT PRIMARY KEY,
+  nonce        TEXT NOT NULL,
+  verifier     TEXT NOT NULL,
+  link_user_id INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+);
+CREATE INDEX oidc_logins_expiry ON oidc_logins (expires_at);
+
 CREATE TABLE folders (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

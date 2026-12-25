@@ -1,0 +1,21 @@
+# Sends a request about ten times a second, each over a new connection, and
+# prints a line for each.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: curl
+      image: curlimages/curl:8.17.0
+      command:
+        - sh
+        - -c
+        - |
+          n=0
+          while :; do
+            n=$((n+1))
+            curl -sf -m 5 -o /dev/null http://dailyrill/api/v1/status && echo "request $n" || echo "failed: request $n"
+            sleep 0.1
+          done

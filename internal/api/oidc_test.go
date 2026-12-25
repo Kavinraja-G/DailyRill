@@ -114,7 +114,7 @@ func newOIDCEnv(t *testing.T, signup, passwordLogin bool) *oidcEnv {
 		d.Config.PasswordLogin = passwordLogin
 		d.Config.OIDCName = "Fake"
 		d.OIDC = auth.NewOIDC(auth.OIDCConfig{Issuer: p.URL, ClientID: "client", ClientSecret: "secret",
-			RedirectURL: base + "/api/v1/auth/oidc/callback", AllowSignup: signup})
+			RedirectURL: base + "/api/v1/auth/oidc/callback", AllowSignup: signup}, d.Store)
 	})
 	app.Config.Handler = e.h
 	app.Start()
@@ -289,4 +289,31 @@ func TestOIDCFlow(t *testing.T) {
 	e.p.refuse = true
 	e.p.mu.Unlock()
 	e.browser("").signIn("", "/login?error=provider_refused")
+}
+
+// The way back from the provider may lead to another copy of the server.
+func TestOIDCAcrossServers(t *testing.T) {
+	t.Parallel()
+	e := newOIDCEnv(t, true, true)
+	e.user("root", true)
+	second := e.d
+	second.OIDC = auth.NewOIDC(auth.OIDCConfig{Issuer: e.p.URL, ClientID: "client", ClientSecret: "secret",
+		RedirectURL: e.app + "/api/v1/auth/oidc/callback", AllowSignup: true}, second.Store)
+	other := httptest.NewServer(New(second))
+	defer other.Close()
+
+	b := e.browser("")
+	callback := b.toCallback("")
+	back := strings.Replace(callback, e.app, other.URL, 1)
+	if status, to := b.visit(back); status != http.StatusSeeOther || to != "/" {
+		t.Fatalf("other server: %d %s", status, to)
+	}
+	if status, me := b.me(); status != 200 || !strings.Contains(me, "alice") {
+		t.Errorf("session on the first server: %d %s", status, me)
+	}
+	for _, again := range []string{back, callback} {
+		if _, to := b.visit(again); to != "/login?error=login_failed" {
+			t.Errorf("replay led to %s", to)
+		}
+	}
 }

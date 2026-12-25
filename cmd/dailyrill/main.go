@@ -109,13 +109,15 @@ func run(ctx context.Context, cmd string, args []string) error {
 
 func serve(ctx context.Context, cfg *config.Config) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	unlock, err := lockStore(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if cfg.DatabaseURL == "" && store.OnNetworkShare(cfg.DataDir) {
-		log.Warn("the data folder is on a network share, where SQLite can corrupt data; move it to a local disk", "folder", cfg.DataDir)
+	if cfg.DatabaseURL == "" {
+		unlock, err := store.Lock(cfg.DataDir)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if store.OnNetworkShare(cfg.DataDir) {
+			log.Warn("the data folder is on a network share, where SQLite can corrupt data; move it to a local disk", "folder", cfg.DataDir)
+		}
 	}
 	st, err := openStore(ctx, cfg)
 	if err != nil {
@@ -131,7 +133,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	sched := scheduler.New(st, fetcher, bus, log, cfg.Workers)
 	var oidc *auth.OIDC
 	if cfg.OIDC != nil {
-		oidc = auth.NewOIDC(*cfg.OIDC)
+		oidc = auth.NewOIDC(*cfg.OIDC, st)
 	}
 	// Requests end with this context, so open event streams do not hold up shutdown.
 	reqCtx, endRequests := context.WithCancel(context.Background())
@@ -152,8 +154,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 
 	bgCtx, stopBackground := context.WithCancel(ctx)
 	var background sync.WaitGroup
-	background.Go(func() { sched.Run(bgCtx) })
-	if !st.OnPostgres() {
+	background.Go(func() { st.Lead(bgCtx, log, sched.Run) })
+	if st.OnPostgres() {
+		background.Go(func() { bus.Connect(bgCtx, st, log) })
+	} else {
 		background.Go(func() { dailyBackups(bgCtx, st, log) })
 	}
 	defer background.Wait()
@@ -191,13 +195,6 @@ func databaseName(st *store.Store) string {
 	return "SQLite"
 }
 
-func lockStore(ctx context.Context, cfg *config.Config) (unlock func(), err error) {
-	if cfg.DatabaseURL != "" {
-		return store.LockPostgres(ctx, cfg.DatabaseURL)
-	}
-	return store.Lock(cfg.DataDir)
-}
-
 func createConfiguredAdmin(ctx context.Context, cfg *config.Config, st *store.Store, log *slog.Logger) error {
 	if cfg.AdminUsername == "" {
 		return nil
@@ -212,7 +209,9 @@ func createConfiguredAdmin(ctx context.Context, cfg *config.Config, st *store.St
 	if err != nil {
 		return err
 	}
-	if _, err := st.CreateFirstAdmin(ctx, cfg.AdminUsername, hash); err != nil {
+	if _, err := st.CreateFirstAdmin(ctx, cfg.AdminUsername, hash); errors.Is(err, store.ErrConflict) {
+		return nil // another copy that started at the same time was faster
+	} else if err != nil {
 		return err
 	}
 	log.Info("created the admin account", "username", cfg.AdminUsername)

@@ -9,6 +9,7 @@ You need Go 1.27, and Node 22.17 or newer. Docker is only needed for the image.
 | `make` | Builds everything into `bin/dailyrill` |
 | `make test` | Go tests with the race detector, then web unit tests |
 | `make test-postgres` | The database and API tests again, on Postgres. Needs Docker |
+| `make test-kubernetes` | The manifests on a throwaway cluster. Needs Docker, kubectl and [kind](https://kind.sigs.k8s.io) |
 | `make check` | Formatting, `go vet`, and web type checks |
 | `make e2e` | Browser tests against the built program. Once: `cd web && npx playwright install chromium` |
 | `make bench` | Performance against the targets; see [bench/README.md](../bench/README.md) |
@@ -38,6 +39,7 @@ If the route takes the id of something, add it to the isolation test in `interna
 | Crash safety | `internal/store` | Kills a writing process again and again, then checks nothing acknowledged was lost |
 | Syncing | `internal/store` | Random changes; a simulated client must match the server |
 | Hostile feeds | `internal/feed` | Also has fuzz tests: `go test -fuzz FuzzSanitise ./internal/feed` |
+| Several servers | `cmd/dailyrill` | Three real processes on one Postgres; the one that fetches is killed. Runs with `make test-postgres` |
 | Permissions | `internal/api` | Every route without a login, as a non-admin, and as the wrong user |
 | OIDC | `internal/auth`, `internal/api` | Uses a small provider inside the test |
 | Whole app | `web/e2e` | Each test starts its own server and its own site to follow |
