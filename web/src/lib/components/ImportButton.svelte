@@ -13,5 +13,5 @@
 </script>
 
 <label class="btn cursor-pointer has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-water">
-	Import a file<input type="file" accept=".zip,.opml,.xml,application/zip,text/xml" class="sr-only" onchange={choose} disabled={!!importer.step} />
+	Import a file<input type="file" accept=".zip,.sqlite,.db,.opml,.xml" class="sr-only" onchange={choose} disabled={!!importer.step} />
 </label>

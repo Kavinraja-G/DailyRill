@@ -16,11 +16,18 @@
 		<h3 class="text-lg font-bold">Import</h3>
 		<div class={row}>
 			<p class={[about, 'text-ink-soft']}>
-				Add the feeds from another reader (an OPML file), or everything from a DailyRill export. Nothing you have here is removed, and importing a file twice
-				does no harm.
+				Add what is in a file to what you have here. Nothing is removed, and importing a file twice does no harm.
 			</p>
 			<ImportButton />
 		</div>
+		<dl class="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-[auto_1fr]">
+			<dt class="font-semibold">DailyRill</dt>
+			<dd class="text-ink-soft">The file from “Export everything” below.</dd>
+			<dt class="font-semibold">FreshRSS</dt>
+			<dd class="text-ink-soft">On its Import/export page, choose “Download user database as SQLite”. Articles, stars and read marks come along.</dd>
+			<dt class="font-semibold">Other readers</dt>
+			<dd class="text-ink-soft">An OPML file. It has only feeds and folders.</dd>
+		</dl>
 		{#if importer.step}
 			<div class="mt-4" role="status">
 				<p>{importer.step === 'uploading' ? 'Uploading' : 'Importing'}… {importer.percent}%</p>
@@ -35,6 +42,11 @@
 		{/if}
 		{#if importer.error}<p class="mt-4 text-danger" role="alert">{importer.error}</p>{/if}
 		{#if importer.result}<p class="mt-4" role="status">{importer.result}</p>{/if}
+		{#if importer.notes.length}
+			<ul class="mt-2 list-disc space-y-1 pl-5 text-ink-soft">
+				{#each importer.notes as note (note)}<li>{note}</li>{/each}
+			</ul>
+		{/if}
 	</section>
 	<section>
 		<h3 class="text-lg font-bold">Export</h3>

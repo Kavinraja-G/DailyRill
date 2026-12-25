@@ -152,7 +152,7 @@ export interface paths {
         get: operations["exportData"];
         put?: never;
         /**
-         * Import such a file (up to 2 GB), adding to what you have
+         * Import such a file, or a FreshRSS database (up to 2 GB), adding to what you have
          * @description Nothing is removed, and importing a file twice changes nothing. A file that cannot be used gives a normal error. After that, the answer is one JSON object per line: first some with percent, then one with done or error. If the connection ends before that, send the same file again; it goes on where it stopped.
          */
         post: operations["importData"];
@@ -561,6 +561,8 @@ export interface components {
             articles_updated: number;
             /** @description Entries that could not be used */
             skipped: number;
+            /** @description What could not be taken over, in plain English */
+            notes: string[];
         };
         Folder: {
             /** Format: int64 */
@@ -899,6 +901,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/zip": string;
+                "application/vnd.sqlite3": string;
             };
         };
         responses: {

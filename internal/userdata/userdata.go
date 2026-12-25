@@ -6,11 +6,11 @@ import (
 	"archive/zip"
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"iter"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -27,7 +27,6 @@ const (
 const (
 	maxDirectory = 4 << 20 // of the zip itself, which is read into memory
 	maxInfo      = 1 << 20
-	maxFeeds     = 50_000
 	maxLine      = 4 << 20 // one article; a long novel has about 1 MB
 	maxRatio     = 100     // packed text is rarely more than 20 times smaller
 	freeBytes    = 100 << 20
@@ -67,12 +66,17 @@ type Article struct {
 	HTML        string    `json:"html,omitempty"`
 }
 
-// These errors are about the file and safe to show.
-var (
-	ErrNotData = errors.New("this is not a DailyRill export")
-	ErrNewer   = errors.New("this file was made by a newer version of DailyRill. Update this server first")
-	ErrDamaged = errors.New("the file is damaged or incomplete")
-	ErrTooMany = fmt.Errorf("the file has more than %d feeds", maxFeeds)
+// FileError says in plain English what is wrong with a file.
+type FileError string
+
+func (e FileError) Error() string { return string(e) }
+
+const (
+	ErrNotData = FileError("this file is not an export from DailyRill or FreshRSS")
+	ErrNewer   = FileError("this file was made by a newer version of DailyRill. Update this server first")
+	ErrDamaged = FileError("the file is damaged or incomplete")
+	ErrTooMany = FileError("the file has more than 50,000 feeds")
+	ErrPartial = FileError("this export has only some of the articles. In FreshRSS, choose “Download user database as SQLite” on the same page")
 )
 
 // Write streams the file, so that its size does not matter.
@@ -135,8 +139,10 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 	guard.left = 1<<63 - 1
 	f := &File{size: size}
 	var info *zip.File
+	partial := false
 	for _, entry := range z.File {
-		switch path.Base(entry.Name) { // it may be in a folder if someone packed it again
+		partial = partial || strings.HasSuffix(entry.Name, ".opml.xml") || strings.HasPrefix(entry.Name, "starred_") // from FreshRSS
+		switch path.Base(entry.Name) {                                                                               // it may be in a folder if someone packed it again
 		case infoName:
 			info = entry
 		case feedsName:
@@ -146,6 +152,9 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 		}
 	}
 	if info == nil || f.feeds == nil || f.articles == nil {
+		if partial {
+			return nil, ErrPartial
+		}
 		return nil, ErrNotData
 	}
 	in, err := info.Open()
@@ -193,19 +202,13 @@ func (f *File) Check() error {
 }
 
 // Feeds reads one feed after the other.
-func (f *File) Feeds() iter.Seq2[Feed, error] {
-	return func(yield func(Feed, error) bool) {
-		n := 0
-		for feed, err := range lines[Feed](f.feeds, func(int) {}) {
-			if n++; err == nil && n > maxFeeds {
-				err = ErrTooMany
-			}
-			if !yield(feed, err) || err != nil {
-				return
-			}
-		}
-	}
-}
+func (f *File) Feeds() iter.Seq2[Feed, error] { return lines[Feed](f.feeds, func(int) {}) }
+
+func (f *File) Details() Info { return f.Info }
+
+func (f *File) Notes() []string { return nil }
+
+func (f *File) Close() error { return nil }
 
 // Articles reads one article after the other. progress hears the percentage
 // that has been read, whenever it changes.

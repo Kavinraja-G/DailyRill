@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"iter"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -146,16 +149,54 @@ type Imported struct {
 	Articles int `json:"articles_added"`
 	Updated  int `json:"articles_updated"` // now also read or starred here
 	Skipped  int `json:"skipped"`          // not usable
+	// Notes say in plain English what could not be taken over.
+	Notes []string `json:"notes"`
+}
+
+// ImportSource is a file that someone wants to import.
+type ImportSource interface {
+	// Check reads the whole file, so that a damaged one is noticed early.
+	Check() error
+	Details() userdata.Info
+	Feeds() iter.Seq2[userdata.Feed, error]
+	Articles(progress func(percent int)) iter.Seq2[userdata.Article, error]
+	Notes() []string
+	Close() error
+}
+
+// ImportPattern names the files that hold an upload. RemoveUploads clears away
+// what a crash left behind.
+const ImportPattern = "import-*.tmp"
+
+func RemoveUploads(dir string) {
+	names, _ := fs.Glob(os.DirFS(dir), ImportPattern)
+	for _, name := range names {
+		os.Remove(filepath.Join(dir, name))
+	}
+}
+
+// OpenImport recognises what kind of file this is.
+func OpenImport(f *os.File) (ImportSource, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	head := make([]byte, 16)
+	if _, err := f.ReadAt(head, 0); err == nil && string(head) == "SQLite format 3\x00" {
+		return openFreshRSS(f.Name())
+	}
+	return userdata.Open(f, info.Size())
 }
 
 // ImportUserData adds what is in a file to what a user has. Nothing is removed,
 // and an article that is read or starred on either side stays so. It works in
 // small steps. If it is interrupted, importing the file again does the rest.
-func (s *Store) ImportUserData(ctx context.Context, userID int64, f *userdata.File, progress func(percent int)) (out Imported, err error) {
+func (s *Store) ImportUserData(ctx context.Context, userID int64, f ImportSource, progress func(percent int)) (out Imported, err error) {
+	out.Notes = append([]string{}, f.Notes()...)
 	if err := f.Check(); err != nil {
 		return out, err
 	}
-	if err := s.adoptSettings(ctx, userID, f.Settings); err != nil {
+	if err := s.adoptSettings(ctx, userID, f.Details().Settings); err != nil {
 		return out, err
 	}
 	feeds, err := s.loadFeeds(ctx, userID, f, &out)
@@ -252,14 +293,15 @@ func (s *Store) adoptSettings(ctx context.Context, userID int64, from map[string
 
 const (
 	loadBatch      = 500
+	maxFeeds       = 50_000
 	maxFolderDepth = 32
 	maxNameRunes   = 1000
 )
 
 // loadFeeds adds folders and feeds, and returns the ids of all feeds in the
 // file by their address in the file.
-func (s *Store) loadFeeds(ctx context.Context, userID int64, f *userdata.File, out *Imported) (map[string]int64, error) {
-	for names := range slices.Chunk(f.Folders, loadBatch) {
+func (s *Store) loadFeeds(ctx context.Context, userID int64, f ImportSource, out *Imported) (map[string]int64, error) {
+	for names := range slices.Chunk(f.Details().Folders, loadBatch) {
 		if err := s.write(ctx, func(tx *txn) error {
 			folders := folderFinder{tx, userID, map[string]*int64{}}
 			for _, path := range names {
@@ -273,9 +315,13 @@ func (s *Store) loadFeeds(ctx context.Context, userID int64, f *userdata.File, o
 		}
 	}
 	ids := map[string]int64{}
+	total := 0
 	for feeds, err := range batches(f.Feeds(), func(n int, _ userdata.Feed) bool { return n == loadBatch }) {
 		if err != nil {
 			return nil, err
+		}
+		if total += len(feeds); total > maxFeeds {
+			return nil, userdata.ErrTooMany
 		}
 		if err := s.write(ctx, func(tx *txn) error {
 			folders := folderFinder{tx, userID, map[string]*int64{}}

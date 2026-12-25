@@ -117,11 +117,7 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 		title := truncate(plain(it.Title), maxTitleRunes)
 		item.GUID = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(it.GUID, "\uFFFD"), "\x00", ""))
 		if item.GUID == "" {
-			item.GUID = item.URL
-		}
-		if item.GUID == "" {
-			sum := sha256.Sum256([]byte(title + "\x00" + item.Text))
-			item.GUID = hex.EncodeToString(sum[:])
+			item.GUID = madeUpGUID(item.URL, title, item.Text)
 		}
 		if seen[item.GUID] {
 			continue
@@ -150,6 +146,15 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
+}
+
+// madeUpGUID is for articles that come without an id.
+func madeUpGUID(address, title, text string) string {
+	if address != "" {
+		return address
+	}
+	sum := sha256.Sum256([]byte(title + "\x00" + text))
+	return hex.EncodeToString(sum[:])
 }
 
 // resolve returns ref as an absolute http(s) URL, or "".

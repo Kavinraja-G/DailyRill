@@ -8,16 +8,20 @@ class Importer {
 	step = $state<'' | 'uploading' | 'importing'>('');
 	percent = $state(0);
 	result = $state('');
+	/** What could not be taken over. */
+	notes = $state<string[]>([]);
 	error = $state('');
 
-	/** Takes a DailyRill export, which is a zip, or an OPML file. */
+	/** Takes an export from DailyRill (a zip) or FreshRSS (an SQLite file), or an OPML file. */
 	async start(file: File) {
 		this.result = this.error = '';
+		this.notes = [];
 		[this.step, this.percent] = ['uploading', 0];
 		try {
-			if ((await file.slice(0, 2).text()) === 'PK') {
+			if (/^(PK|SQLite)/.test(await file.slice(0, 6).text())) {
 				const added = await api.importData(file, (step, percent) => ([this.step, this.percent] = [step, percent]));
 				this.result = describe(added);
+				this.notes = added.notes;
 				signIn(await api.me()); // for the settings
 			} else {
 				const { added, skipped } = await api.importOPML(file);

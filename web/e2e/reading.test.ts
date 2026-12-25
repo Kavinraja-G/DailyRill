@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { expect, follow, PASSWORD, setUp, test, USER, waitAMinute } from './server';
 
 const story = (n: number) => new RegExp(`Story ${n}(?!\\d)`);
@@ -485,7 +486,7 @@ test('everything can be exported, and imported again', async ({ page, site }, in
 	await settings.getByLabel('Import a file').setInputFiles(file);
 	await expect(settings.getByText('Everything in this file was already here.')).toBeVisible();
 	await settings.getByLabel('Import a file').setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('PKhello') });
-	await expect(settings.getByRole('alert')).toHaveText('This is not a DailyRill export.');
+	await expect(settings.getByRole('alert')).toHaveText('This file is not an export from DailyRill or FreshRSS.');
 	await settings.getByLabel('Import a file').setInputFiles({ name: 'x.opml', mimeType: 'text/xml', buffer: Buffer.from('hello') });
 	await expect(settings.getByRole('alert')).toHaveText('This is not a valid OPML file.');
 
@@ -493,4 +494,27 @@ test('everything can be exported, and imported again', async ({ page, site }, in
 	await expect(page.getByRole('main').getByRole('link', { name: /Story/ })).toHaveCount(1);
 	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: /Village News/ })).toContainText('79');
+});
+
+test('articles, stars and read marks can be imported from FreshRSS', async ({ page }, info) => {
+	const file = info.outputPath('freshrss_ann_db.sqlite');
+	const db = new DatabaseSync(file);
+	db.exec(`
+		CREATE TABLE category (id INTEGER PRIMARY KEY, name TEXT);
+		CREATE TABLE feed (id INTEGER PRIMARY KEY, url TEXT, category INT, name TEXT, ttl INT);
+		CREATE TABLE entry (id INTEGER PRIMARY KEY, guid TEXT, title TEXT, content TEXT, link TEXT, date INT, is_read INT, is_favorite INT, id_feed INT);
+		INSERT INTO category VALUES (1, 'Uncategorized'), (2, 'News &amp; co');
+		INSERT INTO feed VALUES (1, 'http://127.0.0.1:9/feed', 2, 'Old friend', -3600);
+		INSERT INTO entry VALUES (1, 'a', 'Read there', 'x', '', 1700000000, 1, 0, 1), (2, 'b', 'Starred &amp; unread', '<p>Hello</p>', '', 1700000001, 0, 1, 1);
+	`);
+	db.close();
+	await setUp(page);
+	await page.getByLabel('Import a file').setInputFiles(file);
+	const settings = page.getByRole('dialog');
+	await expect(settings.getByText('Added 1 feed and 2 articles.')).toBeVisible();
+	await expect(settings.getByRole('listitem').filter({ hasText: 'muted in FreshRSS' })).toContainText('Old friend');
+	await page.goto('/?starred=1');
+	await page.getByRole('main').getByRole('link', { name: 'Starred & unread' }).click();
+	await expect(page.getByRole('article')).toContainText('Hello');
+	await expect(page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: 'News & co' })).toBeVisible();
 });

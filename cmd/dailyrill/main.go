@@ -24,7 +24,6 @@ import (
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/scheduler"
 	"github.com/Kavinraja-G/DailyRill/internal/store"
-	"github.com/Kavinraja-G/DailyRill/internal/userdata"
 	"github.com/Kavinraja-G/DailyRill/web"
 )
 
@@ -38,7 +37,7 @@ Usage:
                                         (add -admin to also make it an admin)
   dailyrill backup                      write a verified backup; safe while the server runs
   dailyrill restore <file>              replace the database with a backup; stop the server first
-  dailyrill import <username> <file>    add an export (Settings > Import & export) to an account
+  dailyrill import <username> <file>    add an export from DailyRill or FreshRSS to an account
   dailyrill healthcheck                 exit 0 if the server on this machine answers
   dailyrill version
 
@@ -119,6 +118,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			return err
 		}
 		defer unlock()
+		store.RemoveUploads(cfg.DataDir)
 		if store.OnNetworkShare(cfg.DataDir) {
 			log.Warn("the data folder is on a network share, where SQLite can corrupt data; move it to a local disk", "folder", cfg.DataDir)
 		}
@@ -284,14 +284,11 @@ func importData(ctx context.Context, cfg *config.Config, args []string) error {
 		return err
 	}
 	defer in.Close()
-	info, err := in.Stat()
+	file, err := store.OpenImport(in)
 	if err != nil {
 		return err
 	}
-	file, err := userdata.Open(in, info.Size())
-	if err != nil {
-		return err
-	}
+	defer file.Close()
 	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err
@@ -307,6 +304,9 @@ func importData(ctx context.Context, cfg *config.Config, args []string) error {
 		return fmt.Errorf("%w (what was imported so far stays, and the same command continues)", err)
 	}
 	fmt.Printf("Added %d feeds and %d articles for %s, updated %d articles, skipped %d entries.\n", loaded.Feeds, loaded.Articles, u.Username, loaded.Updated, loaded.Skipped)
+	for _, note := range loaded.Notes {
+		fmt.Println(note)
+	}
 	return nil
 }
 

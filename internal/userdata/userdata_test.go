@@ -110,6 +110,7 @@ func TestOtherFiles(t *testing.T) {
 		"text":              {[]byte("hello"), ErrNotData},
 		"cut short":         {good[:len(good)-30], ErrNotData},
 		"another zip":       {pack(t, "a.txt", "hello"), ErrNotData},
+		"other export":      {pack(t, "feeds_2026-12-25.opml.xml", "<opml/>", "starred_2026-12-25.json", "{}"), ErrPartial},
 		"no articles":       {pack(t, infoName, head, feedsName, ""), ErrNotData},
 		"another format":    {pack(t, infoName, `{"format":"x","version":1}`, feedsName, "", articlesName, ""), ErrNotData},
 		"not JSON":          {pack(t, infoName, `hello`, feedsName, "", articlesName, ""), ErrNotData},
@@ -164,13 +165,6 @@ func TestLines(t *testing.T) {
 	got, err = read(`{"guid":"1"}` + "\n" + `{"guid":` + "\n" + `{"guid":"3"}`)
 	if !errors.Is(err, ErrDamaged) || !strings.Contains(err.Error(), "line 2 of articles.jsonl") || len(got) != 1 {
 		t.Errorf("%+v %v", got, err)
-	}
-	f, err := open(pack(t, infoName, head, feedsName, strings.Repeat(`{"url":"a"}`+"\n", maxFeeds+1), articlesName, ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := collect(f.Feeds()); !errors.Is(err, ErrTooMany) || len(got) != maxFeeds {
-		t.Errorf("%d feeds, %v", len(got), err)
 	}
 }
 

@@ -60,6 +60,23 @@ docker compose exec dailyrill dailyrill import <username> /data/dailyrill-export
 
 During an upload, the file is in the data folder, or with Postgres in the system's folder for temporary files (`TMPDIR`).
 
+## Moving from FreshRSS
+
+Your feeds, categories, articles, stars and read marks come along:
+
+1. In FreshRSS, open **Import/export** and choose **Download user database as SQLite**. If that is not offered, whoever runs the server can make the file with `./cli/export-sqlite-for-user.php --user <name> --filename <file>`. The ZIP file from the same page is not enough, because it has only part of the articles.
+2. In DailyRill, open **Settings > Import & export** and import that file. Limits of proxies apply here too, and `dailyrill import <username> <file>` works around them.
+
+DailyRill then tells you what it could not take over:
+
+- **Labels.** DailyRill has none.
+- **Muted feeds** are fetched again.
+- **Feeds that FreshRSS makes from web pages** keep their articles, but get no new ones.
+
+Filters and other options of feeds are not in DailyRill either. Passwords of private feeds become part of the feed's address.
+
+FreshRSS changes the ids of some articles. DailyRill works out the original ones, so that articles do not come back as new. In rare cases, when a feed uses unusual ids, a few recent articles can appear twice.
+
 ## Postgres
 
 With Postgres, `backup`, `restore` and automatic backups are not available, because Postgres has better tools. Use the automatic backups of your provider, or run this every day and copy the file to another machine:

@@ -31,11 +31,17 @@ func openData(t testing.TB, data []byte) *userdata.File {
 	return f
 }
 
-func load(t testing.TB, s *Store, uid int64, data []byte) Imported {
+// counts are the numbers of an import.
+type counts struct{ Feeds, Articles, Updated, Skipped int }
+
+func load(t testing.TB, s *Store, uid int64, data []byte) counts {
 	t.Helper()
 	out, err := s.ImportUserData(ctx, uid, openData(t, data), func(int) {})
 	check(t, err)
-	return out
+	if out.Notes == nil || len(out.Notes) != 0 {
+		t.Errorf("notes %q", out.Notes)
+	}
+	return counts{out.Feeds, out.Articles, out.Updated, out.Skipped}
 }
 
 // content is a data file as text, without when it was made.
@@ -131,7 +137,7 @@ func TestUserDataMoves(t *testing.T) {
 	if strings.Contains(content(t, file), "remove_after") {
 		t.Error("the file would start to remove articles")
 	}
-	if got, want := load(t, to, new.ID, file), (Imported{Feeds: 2, Articles: 1301}); got != want {
+	if got, want := load(t, to, new.ID, file), (counts{Feeds: 2, Articles: 1301}); got != want {
 		t.Errorf("loaded %+v, want %+v", got, want)
 	}
 	if a, b := content(t, file), content(t, download(t, to, new.ID)); a != b {
@@ -175,7 +181,7 @@ func TestUserDataMoves(t *testing.T) {
 
 	// Again: nothing changes, so other devices have nothing to sync.
 	seq := changeSeq(t, to)
-	if got := load(t, to, new.ID, file); got != (Imported{}) || changeSeq(t, to) != seq {
+	if got := load(t, to, new.ID, file); got != (counts{}) || changeSeq(t, to) != seq {
 		t.Errorf("loading twice: %+v", got)
 	}
 
@@ -239,7 +245,7 @@ func TestUserDataMerges(t *testing.T) {
 		article("unknown feed", func(a *userdata.Article) { a.Feed = "https://nowhere.example/" }),
 		article("both", func(a *userdata.Article) { *a = userdata.Article{Feed: a.Feed, GUID: "read here", Removed: true} }),
 	)
-	want := Imported{Feeds: 1, Articles: 1, Updated: 2, Skipped: 5}
+	want := counts{Feeds: 1, Articles: 2, Updated: 2, Skipped: 4}
 	if got := load(t, s, u.ID, file); got != want {
 		t.Errorf("loaded %+v, want %+v", got, want)
 	}
@@ -251,7 +257,7 @@ func TestUserDataMerges(t *testing.T) {
 		return out
 	}
 	if got := state(); !slices.Equal(got, []string{"here read=false starred=false", "here read=false starred=true", "here read=false starred=true",
-		"here read=true starred=false", "here read=true starred=false", "there read=false starred=false"}) {
+		"here read=true starred=false", "here read=true starred=false", "there read=false starred=false", "there read=false starred=false"}) {
 		t.Errorf("articles: %q", got)
 	}
 	if n := count(t, s, "SELECT count(*) FROM articles WHERE read_at = ?", readAt.Unix()); n != 1 {
@@ -349,7 +355,7 @@ func TestUserDataIsNotTrusted(t *testing.T) {
 		t.Errorf("%d folders deep", n)
 	}
 	// Whatever got in also gets out and in again.
-	if got := load(t, s, u.ID, download(t, s, u.ID)); got != (Imported{}) {
+	if got := load(t, s, u.ID, download(t, s, u.ID)); got != (counts{}) {
 		t.Errorf("own file: %+v", got)
 	}
 
@@ -403,7 +409,7 @@ func TestUserDataWhileOthersWrite(t *testing.T) {
 	if n, m := len(allArticles(t, s, u.ID)), count(t, s, "SELECT count(*) FROM article_search"); n != 1301 || m != 1301 {
 		t.Errorf("%d articles, %d in the index", n, m)
 	}
-	if got := load(t, s, u.ID, file); got != (Imported{}) {
+	if got := load(t, s, u.ID, file); got != (counts{}) {
 		t.Errorf("not finished: %+v", got)
 	}
 }

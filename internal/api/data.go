@@ -11,7 +11,6 @@ import (
 
 	"github.com/Kavinraja-G/DailyRill/internal/events"
 	"github.com/Kavinraja-G/DailyRill/internal/store"
-	"github.com/Kavinraja-G/DailyRill/internal/userdata"
 )
 
 const (
@@ -65,16 +64,15 @@ func (s *server) importData(w http.ResponseWriter, r *http.Request, u store.User
 	if !s.Store.OnPostgres() {
 		dir = s.Config.DataDir // it has room, while /tmp may be in memory
 	}
-	tmp, err := os.CreateTemp(dir, "import-*.tmp")
+	tmp, err := os.CreateTemp(dir, store.ImportPattern)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	os.Remove(tmp.Name()) // at once where that works, so that a crash leaves nothing behind
 
 	body := http.MaxBytesReader(w, r.Body, maxDataFile)
-	size, err := io.Copy(tmp, readerFunc(func(p []byte) (int, error) {
+	_, err = io.Copy(tmp, readerFunc(func(p []byte) (int, error) {
 		ctl.SetReadDeadline(time.Now().Add(stall))
 		return body.Read(p)
 	}))
@@ -85,10 +83,11 @@ func (s *server) importData(w http.ResponseWriter, r *http.Request, u store.User
 	} else if err != nil {
 		return err
 	}
-	file, err := userdata.Open(tmp, size)
+	file, err := store.OpenImport(tmp)
 	if err != nil {
 		return err
 	}
+	defer file.Close()
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("X-Accel-Buffering", "no") // nginx would hold the lines back

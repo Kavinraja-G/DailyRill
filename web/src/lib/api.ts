@@ -71,7 +71,7 @@ export const api = {
 	/** For a link: browsers save an export of any size without keeping it in memory. */
 	exportURL: () => base() + '/me/data',
 
-	/** Imports a DailyRill export and reports how far it is. */
+	/** Imports an export from DailyRill or FreshRSS and reports how far it is. */
 	importData: (file: Blob, onprogress: (step: 'uploading' | 'importing', percent: number) => void) =>
 		new Promise<Imported>((done, fail) => {
 			if (file.size > 2 ** 31)
@@ -93,7 +93,7 @@ export const api = {
 				fail(new ApiError('unreachable', 'The connection was lost. Import the same file again: it goes on where it stopped.'));
 			xhr.open('POST', base() + '/me/data');
 			xhr.withCredentials = true;
-			xhr.setRequestHeader('Content-Type', 'application/zip');
+			xhr.setRequestHeader('Content-Type', 'application/octet-stream');
 			xhr.upload.onprogress = (e) => onprogress('uploading', e.total && Math.floor((100 * e.loaded) / e.total));
 			xhr.onprogress = () => xhr.status === 200 && read();
 			xhr.onerror = lost;

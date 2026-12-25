@@ -210,18 +210,28 @@ func (it *Item) Clean() (ok bool) {
 	if err != nil {
 		return false
 	}
-	it.HTML, _ = sanitise(it.HTML, base)
+	var firstImage string
+	it.HTML, firstImage = sanitise(it.HTML, base)
 	it.Text = textOf(it.HTML)
-	it.ImageURL = resolve(&url.URL{}, it.ImageURL)
+	if it.ImageURL = resolve(&url.URL{}, it.ImageURL); it.ImageURL == "" {
+		it.ImageURL = firstImage
+	}
 	oneLine := func(s string) string { return truncate(strings.Join(strings.Fields(s), " "), maxTitleRunes) }
 	it.Author = oneLine(it.Author)
-	if it.Title = oneLine(it.Title); it.Title == "" {
+	it.Title = oneLine(it.Title)
+	if it.GUID == "" {
+		if it.URL+it.Title+it.Text == "" {
+			return false // nothing at all
+		}
+		it.GUID = madeUpGUID(it.URL, it.Title, it.Text)
+	}
+	if it.Title == "" {
 		it.Title = truncate(it.Text, 80)
 	}
 	if it.Title == "" {
 		it.Title = truncate(it.URL, maxTitleRunes)
 	}
-	return it.GUID != ""
+	return true
 }
 
 // CleanLink returns an absolute web address, or "" for anything else.

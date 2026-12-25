@@ -457,8 +457,12 @@ func TestItemClean(t *testing.T) {
 	if it.Clean(); it != before {
 		t.Errorf("not stable: %+v", it)
 	}
-	if (&Item{HTML: "x"}).Clean() {
-		t.Error("an article without an id")
+	it = Item{URL: "https://example.com/a", HTML: `<img src="/first.png"><img src="/second.png">`}
+	if !it.Clean() || it.GUID != "https://example.com/a" || it.ImageURL != "https://example.com/first.png" {
+		t.Errorf("%+v", it)
+	}
+	if (&Item{HTML: " <p></p>"}).Clean() {
+		t.Error("an article with nothing in it")
 	}
 }
 

@@ -209,6 +209,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 // explain turns an error into one for the client, or nil if the client left.
 func (s *server) explain(r *http.Request, err error) (e *apiError) {
 	var fetchErr *scheduler.FetchError
+	var fileErr userdata.FileError
 	switch {
 	case errors.As(err, &e):
 	case errors.Is(err, store.ErrNotFound):
@@ -223,7 +224,7 @@ func (s *server) explain(r *http.Request, err error) (e *apiError) {
 		e = &apiError{http.StatusBadRequest, "bad_cursor", "The cursor is not valid."}
 	case errors.Is(err, store.ErrOldCursor):
 		e = &apiError{http.StatusGone, "cursor_expired", "The cursor is too old. Start again without one."}
-	case errors.Is(err, userdata.ErrNotData), errors.Is(err, userdata.ErrNewer), errors.Is(err, userdata.ErrDamaged), errors.Is(err, userdata.ErrTooMany):
+	case errors.As(err, &fileErr):
 		e = &apiError{http.StatusBadRequest, "bad_file", sentence(err.Error())}
 	case errors.Is(err, store.ErrBadSettings):
 		e = &apiError{http.StatusBadRequest, "bad_settings", sentence(err.Error())}

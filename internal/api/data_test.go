@@ -113,7 +113,7 @@ func TestUserData(t *testing.T) {
 	}()
 	lines := send(bob, r)
 	last := lines[len(lines)-1]
-	if len(lines) < 2 || lines[0].Percent == nil || last.Done == nil || *last.Done != (store.Imported{Feeds: 1, Articles: 2}) {
+	if len(lines) < 2 || lines[0].Percent == nil || last.Done == nil || last.Done.Feeds != 1 || last.Done.Articles != 2 || last.Done.Notes == nil {
 		t.Errorf("%+v", lines)
 	}
 	select {
