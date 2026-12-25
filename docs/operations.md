@@ -100,7 +100,16 @@ docker compose -f compose.postgres.yaml start dailyrill
 
 ## Upgrades
 
-Read the [changelog](../CHANGELOG.md) first. If you have to do something, it says so at the top of the version. Then replace the binary or image and restart. If a SQLite database needs changes, DailyRill first saves a copy named `before-upgrade-from-v….db`. To go back to an older version, restore that copy: older versions refuse a newer database.
+Read the [changelog](../CHANGELOG.md) first. If you have to do something, it says so at the top of the version. Then replace the program and restart it. With Docker Compose, that is:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+With `docker run`, pull the image, remove the container with `docker rm -f dailyrill`, and start it again with the same command. Your data is in the volume and stays.
+
+If a SQLite database needs changes, DailyRill first saves a copy named `before-upgrade-from-v….db`. To go back to an older version, restore that copy: older versions refuse a newer database.
 
 ## Locked out
 

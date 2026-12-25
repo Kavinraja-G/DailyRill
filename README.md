@@ -11,25 +11,45 @@ A fast, self-hosted feed reader. One small program, one data folder, and your ow
 - **Careful with your data.** Crash-safe writes and a checked backup every day.
 - **For one person or several.** Log in with a password, a passkey or single sign-on (OIDC), and add two-factor login if you like. Everyone has their own feeds.
 
-> [!WARNING]
-> DailyRill is under active development and has not had a stable release yet.
+> [!NOTE]
+> DailyRill is young. Until version 1.0, an update may need something from you, so look at the [changelog](CHANGELOG.md) first.
 
 ## Run it
 
-With Docker, from a copy of this repository:
+### With Docker
 
 ```sh
-docker compose up -d --build
+docker run -d --name dailyrill --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 -v dailyrill:/data \
+  ghcr.io/kavinraja-g/dailyrill:latest
 ```
 
-Or build the program yourself with Go 1.27 and Node 22.17 or newer:
+Or with Docker Compose:
 
 ```sh
-make
-./bin/dailyrill
+curl -fLO https://raw.githubusercontent.com/Kavinraja-G/DailyRill/main/compose.yaml
+docker compose up -d
 ```
 
-Then open <http://localhost:8080> and create your account. The first account is the admin, so do this before putting the server on the internet.
+The image is for x86 and ARM with 64 bits. `latest` is the newest release. With `0.1` instead, you get only fixes until you choose a newer version yourself.
+
+### Without Docker
+
+The [releases](https://github.com/Kavinraja-G/DailyRill/releases/latest) have one program each for Linux, macOS and Windows. For example, on a Linux server:
+
+```sh
+curl -fL -o dailyrill https://github.com/Kavinraja-G/DailyRill/releases/latest/download/dailyrill-linux-amd64
+chmod +x dailyrill
+./dailyrill
+```
+
+It keeps everything in a folder named `data` beside it. On a Mac, download it with `curl` too (`dailyrill-darwin-arm64`), because macOS blocks unsigned programs that come from a browser.
+
+### Then
+
+Open <http://localhost:8080> and create your account. **The first account is the admin,** so do this before others can reach the server.
+
+To use it from other devices, put a proxy with HTTPS in front and set [`DAILYRILL_BASE_URL`](docs/configuration.md#general) to its address. There are also files for [Kubernetes](docs/kubernetes.md) and [Postgres](docs/configuration.md#postgres). To build it yourself, see [Development](DEVELOPMENT.md).
 
 ## Documentation
 

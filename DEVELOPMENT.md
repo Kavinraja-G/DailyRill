@@ -34,6 +34,7 @@ Open <http://localhost:8080> and create an account. The data is in a temporary f
 | Command | What it does |
 |---|---|
 | `make` | Builds everything into `bin/dailyrill` |
+| `docker compose up -d --build` | Runs it in Docker, built from your copy of the code instead of the published image |
 | `make test` | Go tests with the race detector, which leaves out SQLite's own code, then web unit tests |
 | `make test-postgres` | The database and API tests again, on Postgres. Needs Docker |
 | `make test-kubernetes` | The manifests on a throwaway cluster. Needs Docker, kubectl and [kind](https://kind.sigs.k8s.io) |

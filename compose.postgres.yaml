@@ -4,7 +4,7 @@
 #   openssl rand -hex 24 > postgres_password.txt && chmod 600 postgres_password.txt
 #   echo "postgres://dailyrill:$(cat postgres_password.txt)@db/dailyrill?sslmode=disable" > database_url.txt
 #   openssl rand -hex 32 > secret_key.txt
-#   docker compose -f compose.postgres.yaml up -d --build
+#   docker compose -f compose.postgres.yaml up -d
 #
 # DailyRill does not back up Postgres. See docs/operations.md. Keep a copy of
 # secret_key.txt too, but not beside the backups.
