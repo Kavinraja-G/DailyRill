@@ -20,6 +20,7 @@ class Stream {
 	#request?: AbortController;
 	/** Articles changed while a page is loading. The page may still show their old state. */
 	#changed = new Map<number, Article>();
+	#saving = new Set<Promise<unknown>>();
 
 	get more() {
 		return this.#next !== null;
@@ -62,6 +63,7 @@ class Stream {
 		this.#changed.clear();
 		this.failed = '';
 		try {
+			await Promise.allSettled(this.#saving); // or the list would not know of them
 			const page = await api.articles(
 				{ ...this.#filter, limit: PAGE, cursor: fresh ? undefined : (this.#next ?? undefined) },
 				request.signal
@@ -86,13 +88,23 @@ class Stream {
 		}
 	}
 
+	async #save(article: Article, changes: { read?: boolean; starred?: boolean }) {
+		const saving = api.updateArticle(article.id, changes);
+		this.#saving.add(saving);
+		try {
+			await saving;
+		} finally {
+			this.#saving.delete(saving);
+		}
+	}
+
 	async setRead(article: Article, read: boolean) {
 		if (article.read === read) return;
 		article.read = read;
 		this.#changed.set(article.id, article);
 		library.addUnread(article.feed_id, read ? -1 : 1);
 		try {
-			await api.updateArticle(article.id, { read });
+			await this.#save(article, { read });
 		} catch (e) {
 			article.read = !read;
 			library.addUnread(article.feed_id, read ? 1 : -1);
@@ -104,7 +116,7 @@ class Stream {
 		article.starred = starred;
 		this.#changed.set(article.id, article);
 		try {
-			await api.updateArticle(article.id, { starred });
+			await this.#save(article, { starred });
 		} catch (e) {
 			article.starred = !starred;
 			toasts.error(e);

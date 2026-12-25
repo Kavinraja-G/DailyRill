@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { api } from '#lib/api.ts';
 	import Welcome from '#lib/components/Welcome.svelte';
-	import { session } from '#lib/session.svelte.ts';
+	import { session, signIn } from '#lib/session.svelte.ts';
 
 	const messages: Record<string, string> = {
 		provider_unavailable: 'The login provider cannot be reached right now. Try again in a moment.',
@@ -22,7 +22,7 @@
 		busy = true;
 		error = '';
 		try {
-			session.user = await api.login(username, password);
+			signIn(await api.login(username, password));
 		} catch (e) {
 			error = (e as Error).message;
 		} finally {

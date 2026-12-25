@@ -373,3 +373,70 @@ test('a click without a connection does not lose the article', async ({ browser,
 	await page.getByRole('link', { name: 'Settings' }).click();
 	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 15_000 });
 });
+
+test('settings follow the account', async ({ page, browser, server }) => {
+	await setUp(page);
+	const html = page.locator('html');
+	await page.getByRole('link', { name: 'Settings' }).click();
+	const saved = page.waitForResponse((r) => r.url().endsWith('/me/settings') && r.ok());
+	await page.getByRole('radio', { name: 'Light' }).check({ force: true });
+	await page.getByRole('radio', { name: 'Violet' }).check({ force: true });
+	await saved;
+
+	const elsewhere = await browser.newContext({ baseURL: server });
+	const other = await elsewhere.newPage();
+	await other.goto('/');
+	await expect(other.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await other.getByLabel('Username').fill(USER);
+	await other.getByLabel('Password').fill(PASSWORD);
+	await other.getByRole('button', { name: 'Log in' }).click();
+	await expect(other.locator('html')).toHaveAttribute('data-theme', 'light');
+	await other.getByRole('link', { name: 'Settings' }).click();
+	await expect(other.getByRole('radio', { name: 'Violet' })).toBeChecked();
+
+	// A change without a connection is kept, and sent later.
+	await elsewhere.setOffline(true);
+	const failed = other.waitForEvent('requestfailed', (r) => r.url().endsWith('/me/settings'));
+	await other.getByRole('radio', { name: 'Dark' }).check({ force: true });
+	await failed;
+	await elsewhere.setOffline(false);
+	const sent = other.waitForResponse((r) => r.url().endsWith('/me/settings') && r.ok());
+	await other.reload();
+	await sent;
+	await expect(other.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await page.reload();
+	await expect(html).toHaveAttribute('data-theme', 'dark');
+});
+
+test('removing old articles is confirmed first', async ({ page }) => {
+	await setUp(page);
+	await page.goto('/?settings=feeds');
+	const choice = page.getByRole('combobox', { name: 'Remove read articles' });
+	await expect(choice).toHaveValue('0');
+	await choice.selectOption('3 months after reading');
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await expect(choice).toHaveValue('0');
+	await choice.selectOption('3 months after reading');
+	await expect(page.getByText('They cannot be brought back')).toBeVisible();
+	await page.getByRole('button', { name: 'Remove', exact: true }).click();
+	await expect(choice).toHaveValue('3');
+	await page.reload();
+	await expect(choice).toHaveValue('3');
+	await choice.selectOption('Never');
+	await expect(page.getByText('Saved')).toBeVisible();
+	await expect(choice).toHaveValue('0');
+});
+
+test('a star shows up under Starred even if saving it is slow', async ({ page, site }) => {
+	await setUp(page);
+	await follow(page, site.url);
+	await page.getByRole('main').getByRole('link', { name: story(1) }).click();
+	await expect(page.getByRole('article')).toContainText('Text of story 1.');
+	await page.route('**/api/v1/articles/*', async (route) => {
+		if (route.request().method() === 'PATCH') await new Promise((ok) => setTimeout(ok, 700));
+		await route.continue();
+	});
+	await page.keyboard.press('s');
+	await page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: 'Starred' }).click();
+	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
+});

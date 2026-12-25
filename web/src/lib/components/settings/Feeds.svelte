@@ -2,13 +2,18 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.ts';
 	import Section from './Section.svelte';
+	import Confirm from '../Confirm.svelte';
 	import { library } from '#lib/library.svelte.ts';
 	import { saveFile } from '#lib/platform.ts';
+	import { prefs } from '#lib/session.svelte.ts';
 	import { plural } from '#lib/text.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
 	const task = new Task();
+	const months = [0, 1, 3, 6, 12] as const;
+	const after = (n: number) => `${plural(n, 'month')} after reading`;
+	let chosen = $state<(typeof months)[number]>();
 	const failing = $derived(library.feeds.filter((f) => f.last_error));
 
 	onMount(() => void library.load().catch(toasts.error));
@@ -38,6 +43,28 @@
 		</section>
 	{/if}
 	<section>
+		<h3 class="font-semibold">Old articles</h3>
+		<p id="old-articles" class="mt-1 text-ink-soft">Unread and starred articles always stay.</p>
+		<label class="mt-3 block max-w-xs">
+			<span class="mb-1 block">Remove read articles</span>
+			<select
+				class="field"
+				aria-describedby="old-articles"
+				value={prefs.removeAfter}
+				disabled={task.busy}
+				onchange={(e) => {
+					const n = months[e.currentTarget.selectedIndex];
+					e.currentTarget.value = String(prefs.removeAfter); // until it is confirmed and saved
+					// Keeping articles longer needs no question.
+					if (n && (!prefs.removeAfter || n < prefs.removeAfter)) chosen = n;
+					else task.run(() => prefs.setRemoveAfter(n), 'Saved');
+				}}
+			>
+				{#each months as n (n)}<option value={n}>{n ? after(n) : 'Never'}</option>{/each}
+			</select>
+		</label>
+	</section>
+	<section>
 		<h3 class="font-semibold">Move feeds between readers</h3>
 		<p class="mt-1 text-ink-soft">OPML is the file format feed readers use for this. It holds your feeds and folders, not your articles.</p>
 		<div class="mt-4 flex flex-wrap gap-2">
@@ -51,3 +78,12 @@
 		</div>
 	</section>
 </Section>
+{#if chosen}
+	<Confirm
+		title="Remove read articles?"
+		message="Articles you read more than {plural(chosen, 'month')} ago are removed within the hour, and others when their time comes. They cannot be brought back."
+		action="Remove"
+		onconfirm={() => prefs.setRemoveAfter(chosen!)}
+		onclose={() => (chosen = undefined)}
+	/>
+{/if}

@@ -7,7 +7,7 @@
 </script>
 
 <Section title="Appearance">
-	<p class="text-ink-soft">Changes apply at once and are saved on this device.</p>
+	<p class="text-ink-soft">Changes apply at once and are saved with your account.</p>
 	<ThemePicker />
 	<AccentPicker />
 	<section>

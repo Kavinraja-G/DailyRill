@@ -78,6 +78,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	wake, cancel := s.bus.Subscribe(events.System)
 	defer cancel()
 	wg.Go(func() { s.runIcons(ctx) })
+	wg.Go(func() { s.runCleanup(ctx) })
 	for {
 		if reload || len(queue) == 0 {
 			due, err := s.store.DueFeeds(ctx, time.Now())

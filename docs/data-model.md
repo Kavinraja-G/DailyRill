@@ -34,7 +34,11 @@ erDiagram
 
 **`change_seq` drives syncing.** Each write that touches articles takes the next number from `meta` and stamps the changed rows. `GET /changes` returns everything after a given number, and `deleted_feeds` remembers what is gone. A client that applies all pages ends up with exactly the server's state.
 
-**Articles are never deleted automatically.** They go when their feed is unfollowed. A retention setting does not exist yet.
+**Articles stay unless the user wants otherwise.** They go when their feed is unfollowed. Under Settings, people can also have read articles removed some months after reading. `articles.read_at` holds that time. Unread and starred articles are never removed. The work is in `internal/store/cleanup.go`, and runs every hour.
+
+**`removed_articles` remembers what was removed.** Feeds often keep listing an article for a long time, and without this it would come back as new. An entry goes once the feed has not listed the article for 90 days. The table also tells syncing clients what is gone. A client that was away for more than 60 days has to start over, because entries may be missing by then.
+
+**`users.settings` is a JSON object** with only what the user changed. `internal/store/settings.go` holds the defaults and checks every change.
 
 ## Indexes
 
@@ -43,6 +47,7 @@ erDiagram
 | `articles_newest`, `articles_unread`, `articles_starred` | The main lists, already in order |
 | `articles_feed`, `articles_feed_unread` | One feed, folders, and unread counts |
 | `articles_changes` | Syncing |
+| `articles_done` | Removing old read articles |
 
 A folder list takes one page from each of its feeds and merges them. Its cost depends on the number of feeds, not on the number of articles in them.
 

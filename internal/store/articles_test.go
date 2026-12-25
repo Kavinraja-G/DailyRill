@@ -124,6 +124,8 @@ func TestArticlePaging(t *testing.T) {
 		if _, _, err := s.Articles(ctx, u.ID, ArticleQuery{Cursor: cursor, Limit: 1}); !errors.Is(err, ErrBadCursor) {
 			t.Errorf("cursor %q: %v", cursor, err)
 		}
+	}
+	for _, cursor := range []string{"x", "1", "1.2", "1.2.x", "1.2x.3", "01.2.3", "1.2.3.4", "..", "99999999999999999999.1.2"} {
 		if _, err := s.Changes(ctx, u.ID, cursor, 1); !errors.Is(err, ErrBadCursor) {
 			t.Errorf("changes cursor %q: %v", cursor, err)
 		}
@@ -190,6 +192,7 @@ func TestChangesConverge(t *testing.T) {
 			t.Parallel()
 			s := open(t)
 			u := newUser(t, s, "ann", true)
+			must(s.UpdateSettings(ctx, u.ID, []byte(`{"remove_after_months":1}`)))
 			rng := rand.New(rand.NewPCG(seed, 7))
 			client, cursor, limit := map[int64]Article{}, "", 1+int(seed)*2
 			var feeds []int64
@@ -203,7 +206,9 @@ func TestChangesConverge(t *testing.T) {
 				for _, a := range c.Articles {
 					client[a.ID] = a
 				}
-				maps.DeleteFunc(client, func(_ int64, a Article) bool { return slices.Contains(c.DeletedFeedIDs, a.FeedID) })
+				maps.DeleteFunc(client, func(id int64, a Article) bool {
+					return slices.Contains(c.DeletedFeedIDs, a.FeedID) || slices.Contains(c.RemovedArticleIDs, id)
+				})
 				cursor = c.Cursor
 				return c.HasMore
 			}
@@ -256,6 +261,8 @@ func TestChangesConverge(t *testing.T) {
 					check(t, err)
 				case op == 7 && rng.IntN(4) == 0:
 					converge(step)
+				case op == 8 && rng.IntN(4) == 0:
+					must(s.RemoveOldArticles(ctx, time.Now().AddDate(0, 2, 0)))
 				case op == 7 && rng.IntN(20) == 0: // a new device, starting over
 					client, cursor = map[int64]Article{}, ""
 				default:

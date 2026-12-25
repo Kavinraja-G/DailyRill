@@ -89,7 +89,7 @@ Settings open in a dialog over the reader, so changes to the look show at once b
 
 The address bar holds what is on screen (`/?feed=3&article=9`), so the back button, reloads and bookmarks work.
 
-Theme, accent, view and article text options are saved in the browser, not on the server. A small script in `web/src/app.html` applies the theme and accent before the first paint. It reads the browser's storage directly, because the app has not loaded yet.
+Theme, accent, view and article text options belong to the account and follow it into every browser. The browser keeps a copy of them, and of changes the server has not received yet (`Preferences` in `session.svelte.ts`). A small script in `web/src/app.html` applies the theme and accent before the first paint. It reads the browser's storage directly, because the app has not loaded yet.
 
 Lists of any length stay fast because only visible rows exist on the page. Row heights are fixed, so nothing has to be measured.
 

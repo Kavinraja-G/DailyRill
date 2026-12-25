@@ -6,6 +6,8 @@ import { serverURL } from './platform';
 
 type S = components['schemas'];
 export type User = S['User'];
+export type Me = S['Me'];
+export type Settings = S['Settings'];
 export type Status = S['Status'];
 export type Folder = S['Folder'];
 export type Feed = S['Feed'];
@@ -62,6 +64,8 @@ export const api = {
 	me: () => ok(client.GET('/me')),
 	changePassword: (new_password: string, current_password?: string) =>
 		ok(client.PUT('/me/password', { body: { new_password, current_password } })),
+
+	saveSettings: (changes: Partial<Settings>) => ok(client.PATCH('/me/settings', { body: changes })),
 
 	users: async () => (await ok(client.GET('/users'))).users,
 	createUser: (username: string, password: string, is_admin: boolean) =>

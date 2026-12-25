@@ -47,13 +47,16 @@ func TestResponseShapes(t *testing.T) {
 		t.Error("status", m)
 	}
 	_, token := e.user("root", true)
-	fields(t, "me", e.call(token, "GET", "/me", "", 200), user)
+	me := user + " settings"
+	const settings = "theme accent view unread_only typeface text_size text_width remove_after_months"
+	fields(t, "settings", string(fields(t, "me", e.call(token, "GET", "/me", "", 200), me)["settings"]), settings)
+	fields(t, "change settings", e.call(token, "PATCH", "/me/settings", `{"theme":"light"}`, 200), settings)
 	created := e.call(token, "POST", "/users", `{"username":"new","password":"long enough password"}`, 201)
 	fields(t, "create user", created, user)
 	id := decode[struct{ ID int64 }](t, created).ID
 	fields(t, "update user", e.call(token, "PATCH", fmt.Sprintf("/users/%d", id), `{"is_admin":true}`, 200), user)
 	fields(t, "users", first(t, fields(t, "user list", e.call(token, "GET", "/users", "", 200), "users")["users"]), user)
-	fields(t, "login", e.call("", "POST", "/session", `{"username":"new","password":"long enough password"}`, 200), user)
+	fields(t, "login", e.call("", "POST", "/session", `{"username":"new","password":"long enough password"}`, 200), me)
 	e.call(token, "DELETE", fmt.Sprintf("/users/%d", id), "", 204)
 
 	for _, path := range []string{"/folders", "/feeds", "/articles", "/changes"} {
@@ -78,7 +81,7 @@ func TestResponseShapes(t *testing.T) {
 	articleID := e.articles(token, "").Articles[0].ID
 	fields(t, "article detail", e.call(token, "GET", fmt.Sprintf("/articles/%d", articleID), "", 200), article+" content")
 	fields(t, "mark read", e.call(token, "POST", "/articles/mark-read", `{"max_id":99}`, 200), "marked")
-	changes := fields(t, "changes", e.call(token, "GET", "/changes", "", 200), "articles deleted_feed_ids cursor has_more")
+	changes := fields(t, "changes", e.call(token, "GET", "/changes", "", 200), "articles removed_article_ids deleted_feed_ids cursor has_more")
 	fields(t, "changed article", first(t, changes["articles"]), article)
 
 	found := fields(t, "discover", e.call(token, "POST", "/feeds/discover", `{"url":"`+site+`"}`, 200), "candidates")
@@ -142,6 +145,9 @@ func TestErrors(t *testing.T) {
 		{"PATCH", fmt.Sprintf("/users/%d", me.ID), `{"password":"long enough password"}`, 400, "bad_request"},
 		{"DELETE", "/users/999", ``, 404, "not_found"},
 		{"PUT", "/me/password", `{"current_password":"wrong","new_password":"another long one"}`, 403, "wrong_password"},
+		{"PATCH", "/me/settings", `{"theme":"pink"}`, 400, "bad_settings"},
+		{"PATCH", "/me/settings", `{`, 400, "bad_request"},
+		{"GET", "/changes?cursor=0.0.1", "", 410, "cursor_expired"},
 		{"POST", "/opml", `<html/>`, 400, "bad_request"},
 		{"POST", "/opml", `<opml><body>` + strings.Repeat(" ", maxOPML) + `</body></opml>`, 413, "too_large"},
 		{"POST", "/folders", `{"name":"` + strings.Repeat("a", 70<<10) + `"}`, 400, "bad_request"},

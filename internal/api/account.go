@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -83,7 +84,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	if err := s.startSession(w, r, u); err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusCreated, u)
+	return s.writeMe(w, r, http.StatusCreated, u)
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) error {
@@ -126,7 +127,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := s.startSession(w, r, u); err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, u)
+	return s.writeMe(w, r, http.StatusOK, u)
 }
 
 // takeSlot waits until one of the slots is free.
@@ -282,8 +283,32 @@ func (s *server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *server) me(w http.ResponseWriter, _ *http.Request, u store.User) error {
-	return writeJSON(w, http.StatusOK, u)
+func (s *server) me(w http.ResponseWriter, r *http.Request, u store.User) error {
+	return s.writeMe(w, r, http.StatusOK, u)
+}
+
+// writeMe answers with what only the user themselves may see.
+func (s *server) writeMe(w http.ResponseWriter, r *http.Request, status int, u store.User) error {
+	settings, err := s.Store.Settings(r.Context(), u.ID)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, status, struct {
+		store.User
+		Settings store.Settings `json:"settings"`
+	}{u, settings})
+}
+
+func (s *server) updateSettings(w http.ResponseWriter, r *http.Request, u store.User) error {
+	var changes json.RawMessage
+	if err := readJSON(w, r, &changes); err != nil {
+		return err
+	}
+	settings, err := s.Store.UpdateSettings(r.Context(), u.ID, changes)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, settings)
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u store.User) error {

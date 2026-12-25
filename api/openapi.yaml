@@ -27,7 +27,7 @@ paths:
       security: []
       requestBody: { $ref: "#/components/requestBodies/Credentials" }
       responses:
-        "201": { $ref: "#/components/responses/User" }
+        "201": { $ref: "#/components/responses/Me" }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /session:
@@ -37,7 +37,7 @@ paths:
       security: []
       requestBody: { $ref: "#/components/requestBodies/Credentials" }
       responses:
-        "200": { $ref: "#/components/responses/User" }
+        "200": { $ref: "#/components/responses/Me" }
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
@@ -72,7 +72,7 @@ paths:
       operationId: getMe
       summary: The logged-in user
       responses:
-        "200": { $ref: "#/components/responses/User" }
+        "200": { $ref: "#/components/responses/Me" }
         "401": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /me/password:
@@ -91,6 +91,16 @@ paths:
                 new_password: { type: string, minLength: 10, maxLength: 256 }
       responses:
         "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
+  /me/settings:
+    patch:
+      operationId: updateSettings
+      summary: Change some of your settings; the others stay as they are
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SettingsChange" } } }
+      responses:
+        "200": { description: All settings, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }
         default: { $ref: "#/components/responses/Error" }
   /users:
     get:
@@ -362,7 +372,10 @@ paths:
     get:
       operationId: getChanges
       summary: Everything that changed since a cursor, for clients that sync offline
-      description: Start without a cursor, then store the returned one. Fetch again at once while has_more is true. Reload folders and feeds separately; they are small.
+      description: >-
+        Start without a cursor, then store the returned one. Fetch again at once while has_more is true.
+        Reload folders and feeds separately; they are small. A cursor that has not been used for 60 days
+        gives 410: drop all articles and start again without one.
       parameters:
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
@@ -373,12 +386,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [articles, deleted_feed_ids, cursor, has_more]
+                required: [articles, removed_article_ids, deleted_feed_ids, cursor, has_more]
                 properties:
                   articles: { type: array, items: { $ref: "#/components/schemas/Article" } }
+                  removed_article_ids: { type: array, description: Drop these articles, items: { type: integer, format: int64 } }
                   deleted_feed_ids: { type: array, description: Drop these feeds and their articles, items: { type: integer, format: int64 } }
                   cursor: { type: string }
                   has_more: { type: boolean }
+        "410": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /opml:
     get:
@@ -433,6 +448,7 @@ components:
             properties: { username: { type: string, maxLength: 64 }, password: { type: string, maxLength: 256 } }
   responses:
     Error: { description: Error, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Me: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
     User: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
     Folder: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Folder" } } } }
     Feed: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Feed" } } } }
@@ -466,6 +482,29 @@ components:
         has_password: { type: boolean }
         oidc_linked: { type: boolean }
         created_at: { type: string, format: date-time }
+    Me:
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - { type: object, required: [settings], properties: { settings: { $ref: "#/components/schemas/Settings" } } }
+    Settings:
+      type: object
+      required: [theme, accent, view, unread_only, typeface, text_size, text_width, remove_after_months]
+      properties: &settings
+        theme: { type: string, enum: [dark, light, system] }
+        accent: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        view: { type: string, enum: [list, grid] }
+        unread_only: { type: boolean, description: Hide read articles in lists }
+        typeface: { type: string, enum: [serif, sans] }
+        text_size: { type: number, minimum: 0.75, maximum: 3, description: Size of article text in rem }
+        text_width: { type: string, enum: [narrow, medium, wide] }
+        remove_after_months:
+          type: integer
+          enum: [0, 1, 3, 6, 12]
+          description: Remove articles this long after they were read, except starred ones. 0 keeps everything
+    SettingsChange:
+      type: object
+      additionalProperties: false
+      properties: *settings
     Folder:
       type: object
       required: [id, parent_id, name]

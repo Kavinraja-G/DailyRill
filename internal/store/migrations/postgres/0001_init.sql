@@ -10,7 +10,8 @@ CREATE TABLE users (
   password_hash TEXT NOT NULL DEFAULT '',
   is_admin      SMALLINT NOT NULL DEFAULT 0,
   disabled      SMALLINT NOT NULL DEFAULT 0,
-  created_at    BIGINT NOT NULL
+  created_at    BIGINT NOT NULL,
+  settings      TEXT NOT NULL DEFAULT '{}' -- JSON; only what the user changed
 );
 CREATE UNIQUE INDEX users_username ON users (lower(username));
 
@@ -93,6 +94,7 @@ CREATE TABLE articles (
   published_at BIGINT NOT NULL,
   is_read      SMALLINT NOT NULL DEFAULT 0,
   is_starred   SMALLINT NOT NULL DEFAULT 0,
+  read_at      BIGINT NOT NULL DEFAULT 0, -- or when a read one was last starred or unstarred
   change_seq   BIGINT NOT NULL,
   content_hash BIGINT NOT NULL,
   guid         TEXT NOT NULL,
@@ -110,6 +112,7 @@ CREATE INDEX articles_starred ON articles (user_id, published_at, id) WHERE is_s
 CREATE INDEX articles_feed ON articles (feed_id, published_at, id);
 CREATE INDEX articles_feed_unread ON articles (feed_id, published_at, id) WHERE is_read = 0;
 CREATE INDEX articles_changes ON articles (user_id, change_seq, id);
+CREATE INDEX articles_done ON articles (user_id, read_at) WHERE is_read = 1 AND is_starred = 0;
 
 CREATE TABLE article_contents (
   article_id BIGINT PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
@@ -122,6 +125,19 @@ CREATE TABLE article_search (
   words      TSVECTOR NOT NULL
 );
 CREATE INDEX article_search_words ON article_search USING GIN (words);
+
+-- Read articles that were removed to save space. They must not return while the
+-- feed still lists them, and syncing clients have to hear about them.
+CREATE TABLE removed_articles (
+  feed_id    BIGINT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
+  guid       TEXT NOT NULL,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  article_id BIGINT NOT NULL,
+  change_seq BIGINT NOT NULL,
+  seen_at    BIGINT NOT NULL -- when the feed last listed it
+);
+CREATE UNIQUE INDEX removed_articles_guid ON removed_articles (feed_id, md5(guid));
+CREATE INDEX removed_articles_changes ON removed_articles (user_id, change_seq);
 
 CREATE TABLE deleted_feeds (
   user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

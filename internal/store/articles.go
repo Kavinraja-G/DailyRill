@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +34,11 @@ type ArticleDetail struct {
 	Content string `json:"content"`
 }
 
-var ErrBadCursor = errors.New("the cursor is not valid")
+var (
+	ErrBadCursor = errors.New("the cursor is not valid")
+	// ErrOldCursor means that a client was away too long to be told what is gone.
+	ErrOldCursor = errors.New("the cursor is too old")
+)
 
 const articleCols = "a.id, a.feed_id, a.url, a.title, a.author, a.excerpt, a.image_url, a.published_at, a.is_read, a.is_starred"
 
@@ -206,8 +211,12 @@ func (s *Store) UpdateArticle(ctx context.Context, userID, id int64, read, starr
 		if err != nil {
 			return err
 		}
-		return mustAffect(tx.ExecContext(ctx, `UPDATE articles SET is_read = COALESCE(?, is_read),
-			is_starred = COALESCE(?, is_starred), change_seq = ? WHERE id = ? AND user_id = ?`, read, starred, seq, id, userID))
+		// Removing a star also counts as reading it now, or an old article would
+		// be cleaned up at once.
+		return mustAffect(tx.ExecContext(ctx, `UPDATE articles SET is_read = COALESCE(?, is_read), is_starred = COALESCE(?, is_starred),
+			read_at = CASE WHEN COALESCE(?, is_read) = is_read AND COALESCE(?, is_starred) = is_starred THEN read_at
+				WHEN COALESCE(?, is_read) = 1 THEN CAST(? AS BIGINT) ELSE 0 END,
+			change_seq = ? WHERE id = ? AND user_id = ?`, read, starred, read, starred, read, time.Now().Unix(), seq, id, userID))
 	})
 }
 
@@ -227,7 +236,7 @@ func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID in
 		}
 		scope, args = "+user_id = ? AND feed_id IN ("+s.r.idList()+")", []any{userID, feeds}
 	}
-	query := "UPDATE articles SET is_read = 1, change_seq = ? WHERE id IN (SELECT id FROM articles WHERE " + scope +
+	query := "UPDATE articles SET is_read = 1, read_at = ?, change_seq = ? WHERE id IN (SELECT id FROM articles WHERE " + scope +
 		" AND is_read = 0 AND id <= ? LIMIT ?)"
 	for {
 		var n int64
@@ -236,7 +245,7 @@ func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID in
 			if err != nil {
 				return err
 			}
-			res, err := tx.ExecContext(ctx, query, append(append([]any{seq}, args...), maxID, markBatch)...)
+			res, err := tx.ExecContext(ctx, query, append(append([]any{time.Now().Unix(), seq}, args...), maxID, markBatch)...)
 			if err != nil {
 				return err
 			}
@@ -253,20 +262,32 @@ func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID in
 }
 
 type Changes struct {
-	Articles       []Article `json:"articles"`
-	DeletedFeedIDs []int64   `json:"deleted_feed_ids"`
-	Cursor         string    `json:"cursor"`
-	HasMore        bool      `json:"has_more"`
+	Articles          []Article `json:"articles"`
+	RemovedArticleIDs []int64   `json:"removed_article_ids"`
+	DeletedFeedIDs    []int64   `json:"deleted_feed_ids"`
+	Cursor            string    `json:"cursor"`
+	HasMore           bool      `json:"has_more"`
 }
 
 func (s *Store) Changes(ctx context.Context, userID int64, cursor string, limit int) (c Changes, err error) {
 	var seq, id int64
+	now := time.Now()
 	if cursor != "" {
-		if err := parseCursor(cursor, &seq, &id); err != nil {
+		// The last part is when it was handed out.
+		i := max(strings.LastIndexByte(cursor, '.'), 0)
+		if err := parseCursor(cursor[:i], &seq, &id); err != nil {
 			return c, err
 		}
+		at, err := strconv.ParseInt(cursor[i+1:], 10, 64)
+		if err != nil {
+			return c, ErrBadCursor
+		}
+		if at < now.Add(-maxCursorAge).Unix() {
+			return c, ErrOldCursor
+		}
 	}
-	opts := &sql.TxOptions{ReadOnly: true} // one snapshot for all three reads
+	defer func() { c.Cursor = fmt.Sprintf("%s.%d", c.Cursor, now.Unix()) }()
+	opts := &sql.TxOptions{ReadOnly: true} // one snapshot for all reads
 	if s.r.pg {
 		opts.Isolation = sql.LevelRepeatableRead // SQLite always works this way
 	}
@@ -305,12 +326,18 @@ func (s *Store) Changes(ctx context.Context, userID int64, cursor string, limit 
 	for i := range list {
 		c.Articles[i] = list[i].Article
 	}
-	c.DeletedFeedIDs = []int64{}
+	c.RemovedArticleIDs, c.DeletedFeedIDs = []int64{}, []int64{}
 	if cursor == "" {
 		return c, nil
 	}
-	rows, err = tx.QueryContext(ctx, "SELECT feed_id FROM deleted_feeds WHERE user_id = ? AND change_seq BETWEEN ? AND ?", userID, seq, upTo)
-	c.DeletedFeedIDs, err = collect(rows, err, func(sc scanner) (v int64, err error) { return v, sc.Scan(&v) })
+	gone := func(what string) ([]int64, error) {
+		rows, err := tx.QueryContext(ctx, "SELECT "+what+" WHERE user_id = ? AND change_seq BETWEEN ? AND ?", userID, seq, upTo)
+		return collect(rows, err, func(sc scanner) (v int64, err error) { return v, sc.Scan(&v) })
+	}
+	if c.RemovedArticleIDs, err = gone("article_id FROM removed_articles"); err != nil {
+		return c, err
+	}
+	c.DeletedFeedIDs, err = gone("feed_id FROM deleted_feeds")
 	return c, err
 }
 
@@ -351,6 +378,7 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 		hash int64
 	}
 	var changes []change
+	var seenAgain []string // removed articles that the feed still lists
 	if p := o.Result.Feed; p != nil && len(p.Items) > 0 {
 		known, err := s.knownArticles(ctx, o.FeedID, p.Items)
 		if err != nil {
@@ -361,6 +389,10 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 			hash := contentHash(it)
 			if k, ok := known[CleanText(it.GUID)]; !ok {
 				changes = append(changes, change{0, it, hash})
+			} else if k.id == 0 {
+				if k.seenAt < now.Add(-24*time.Hour).Unix() { // once a day is enough
+					seenAgain = append(seenAgain, CleanText(it.GUID))
+				}
 			} else if k.hash != hash {
 				changes = append(changes, change{k.id, it, hash})
 			}
@@ -389,6 +421,11 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 				return err
 			}
 		}
+		if p := o.Result.Feed; p != nil && len(p.Items) > 0 {
+			if err := s.forgetRemoved(ctx, tx, o.FeedID, seenAgain, now); err != nil {
+				return err
+			}
+		}
 		if len(changes) == 0 {
 			return nil
 		}
@@ -411,8 +448,11 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 					userID, o.FeedID, published.Unix(), seq, c.hash, it.GUID, it.URL, it.Title, it.Author, excerpt, it.ImageURL).Scan(&id)
 				added++
 			} else {
-				_, err = tx.ExecContext(ctx, `UPDATE articles SET change_seq = ?, content_hash = ?, url = ?, title = ?, author = ?, excerpt = ?, image_url = ? WHERE id = ?`,
-					seq, c.hash, it.URL, it.Title, it.Author, excerpt, it.ImageURL, id)
+				err = mustAffect(tx.ExecContext(ctx, `UPDATE articles SET change_seq = ?, content_hash = ?, url = ?, title = ?, author = ?, excerpt = ?, image_url = ? WHERE id = ?`,
+					seq, c.hash, it.URL, it.Title, it.Author, excerpt, it.ImageURL, id))
+				if errors.Is(err, ErrNotFound) {
+					continue // removed since we looked
+				}
 			}
 			if err != nil {
 				return err
@@ -430,23 +470,50 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 	return added, err
 }
 
-type known struct{ id, hash int64 }
+// known is an article that we have, or had: then id is 0.
+type known struct{ id, hash, seenAt int64 }
+
+// forgetRemoved notes which removed articles a feed still lists, and forgets
+// those it has not listed for long.
+func (s *Store) forgetRemoved(ctx context.Context, tx *txn, feedID int64, listed []string, now time.Time) error {
+	if len(listed) > 0 {
+		same, args, err := s.sameGUID(listed)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE removed_articles SET seen_at = ? WHERE feed_id = ? AND "+same, append([]any{now.Unix(), feedID}, args...)...); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM removed_articles WHERE feed_id = ? AND seen_at < ?", feedID, now.Add(-keepRemoved).Unix())
+	return err
+}
+
+// sameGUID is a condition for rows with one of the guids.
+func (s *Store) sameGUID(guids []string) (condition string, args []any, err error) {
+	list, err := json.Marshal(guids)
+	if err != nil {
+		return "", nil, err
+	}
+	condition, args = "guid IN ("+s.r.textList()+")", []any{string(list)}
+	if s.r.pg { // its index
+		condition, args = condition+" AND md5(guid) IN (SELECT md5(value) FROM json_array_elements_text(CAST(? AS JSON)))", append(args, string(list))
+	}
+	return condition, args, nil
+}
 
 func (s *Store) knownArticles(ctx context.Context, feedID int64, items []feed.Item) (map[string]known, error) {
 	guids := make([]string, len(items))
 	for i := range items {
 		guids[i] = CleanText(items[i].GUID)
 	}
-	list, err := json.Marshal(guids)
+	same, args, err := s.sameGUID(guids)
 	if err != nil {
 		return nil, err
 	}
-	same := "guid IN (" + s.r.textList() + ")"
-	if s.r.pg {
-		same += " AND md5(guid) IN (SELECT md5(value) FROM json_array_elements_text(CAST(? AS JSON)))" // its index
-	}
-	args := []any{feedID, string(list), string(list)}[:2+int(number(s.r.pg))]
-	rows, err := s.r.QueryContext(ctx, "SELECT guid, id, content_hash FROM articles WHERE feed_id = ? AND "+same, args...)
+	args = append([]any{feedID}, args...)
+	rows, err := s.r.QueryContext(ctx, "SELECT guid, id, content_hash, 0 FROM articles WHERE feed_id = ? AND "+same+
+		" UNION ALL SELECT guid, 0, 0, seen_at FROM removed_articles WHERE feed_id = ? AND "+same, append(args, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -455,7 +522,7 @@ func (s *Store) knownArticles(ctx context.Context, feedID int64, items []feed.It
 	for rows.Next() {
 		var guid string
 		var k known
-		if err := rows.Scan(&guid, &k.id, &k.hash); err != nil {
+		if err := rows.Scan(&guid, &k.id, &k.hash, &k.seenAt); err != nil {
 			return nil, err
 		}
 		out[guid] = k

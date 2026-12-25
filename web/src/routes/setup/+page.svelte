@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { api } from '#lib/api.ts';
 	import Welcome from '#lib/components/Welcome.svelte';
-	import { session } from '#lib/session.svelte.ts';
+	import { session, signIn } from '#lib/session.svelte.ts';
 
 	let username = $state('');
 	let password = $state('');
@@ -13,7 +13,7 @@
 		busy = true;
 		error = '';
 		try {
-			session.user = await api.setup(username, password);
+			signIn(await api.setup(username, password));
 			session.status = await api.status();
 		} catch (e) {
 			error = (e as Error).message;

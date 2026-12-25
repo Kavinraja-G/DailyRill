@@ -124,6 +124,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change some of your settings; the others stay as they are */
+        patch: operations["updateSettings"];
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -373,7 +390,7 @@ export interface paths {
         };
         /**
          * Everything that changed since a cursor, for clients that sync offline
-         * @description Start without a cursor, then store the returned one. Fetch again at once while has_more is true. Reload folders and feeds separately; they are small.
+         * @description Start without a cursor, then store the returned one. Fetch again at once while has_more is true. Reload folders and feeds separately; they are small. A cursor that has not been used for 60 days gives 410: drop all articles and start again without one.
          */
         get: operations["getChanges"];
         put?: never;
@@ -467,6 +484,49 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        Me: components["schemas"]["User"] & {
+            settings: components["schemas"]["Settings"];
+        };
+        Settings: {
+            /** @enum {string} */
+            theme: "dark" | "light" | "system";
+            accent: string;
+            /** @enum {string} */
+            view: "list" | "grid";
+            /** @description Hide read articles in lists */
+            unread_only: boolean;
+            /** @enum {string} */
+            typeface: "serif" | "sans";
+            /** @description Size of article text in rem */
+            text_size: number;
+            /** @enum {string} */
+            text_width: "narrow" | "medium" | "wide";
+            /**
+             * @description Remove articles this long after they were read, except starred ones. 0 keeps everything
+             * @enum {integer}
+             */
+            remove_after_months: 0 | 1 | 3 | 6 | 12;
+        };
+        SettingsChange: {
+            /** @enum {string} */
+            theme?: "dark" | "light" | "system";
+            accent?: string;
+            /** @enum {string} */
+            view?: "list" | "grid";
+            /** @description Hide read articles in lists */
+            unread_only?: boolean;
+            /** @enum {string} */
+            typeface?: "serif" | "sans";
+            /** @description Size of article text in rem */
+            text_size?: number;
+            /** @enum {string} */
+            text_width?: "narrow" | "medium" | "wide";
+            /**
+             * @description Remove articles this long after they were read, except starred ones. 0 keeps everything
+             * @enum {integer}
+             */
+            remove_after_months?: 0 | 1 | 3 | 6 | 12;
+        };
         Folder: {
             /** Format: int64 */
             id: number;
@@ -535,6 +595,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description OK */
+        Me: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Me"];
             };
         };
         /** @description OK */
@@ -612,7 +681,7 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["Credentials"];
         responses: {
-            201: components["responses"]["User"];
+            201: components["responses"]["Me"];
             409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
@@ -626,7 +695,7 @@ export interface operations {
         };
         requestBody: components["requestBodies"]["Credentials"];
         responses: {
-            200: components["responses"]["User"];
+            200: components["responses"]["Me"];
             401: components["responses"]["Error"];
             429: components["responses"]["Error"];
             default: components["responses"]["Error"];
@@ -703,7 +772,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["User"];
+            200: components["responses"]["Me"];
             401: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
@@ -731,6 +800,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsChange"];
+            };
+        };
+        responses: {
+            /** @description All settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -1245,6 +1339,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         articles: components["schemas"]["Article"][];
+                        /** @description Drop these articles */
+                        removed_article_ids: number[];
                         /** @description Drop these feeds and their articles */
                         deleted_feed_ids: number[];
                         cursor: string;
@@ -1252,6 +1348,7 @@ export interface operations {
                     };
                 };
             };
+            410: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

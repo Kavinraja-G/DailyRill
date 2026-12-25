@@ -4,7 +4,7 @@
 	import { api } from '#lib/api.ts';
 	import Section from './Section.svelte';
 	import { library } from '#lib/library.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { session, signIn } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
@@ -22,7 +22,7 @@
 		task.run(async () => {
 			await api.changePassword(password, me.has_password ? current : undefined);
 			current = password = '';
-			session.user = await api.me();
+			signIn(await api.me());
 		}, 'Password changed. Your other devices were logged out.');
 
 	const logout = () =>

@@ -93,6 +93,7 @@ func build(d Deps) (http.Handler, *server) {
 	public("GET /auth/oidc/callback", s.oidcCallback)
 	user("GET /me", s.me)
 	user("PUT /me/password", s.changePassword)
+	user("PATCH /me/settings", s.updateSettings)
 
 	admin("GET /users", s.listUsers)
 	admin("POST /users", s.createUser)
@@ -205,6 +206,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		e = &apiError{http.StatusConflict, "folder_cycle", "A folder cannot be moved into itself."}
 	case errors.Is(err, store.ErrBadCursor):
 		e = &apiError{http.StatusBadRequest, "bad_cursor", "The cursor is not valid."}
+	case errors.Is(err, store.ErrOldCursor):
+		e = &apiError{http.StatusGone, "cursor_expired", "The cursor is too old. Start again without one."}
+	case errors.Is(err, store.ErrBadSettings):
+		e = &apiError{http.StatusBadRequest, "bad_settings", sentence(err.Error())}
 	case errors.As(err, &fetchErr):
 		e = &apiError{http.StatusUnprocessableEntity, "feed_unavailable", sentence(err.Error())}
 	case r.Context().Err() != nil:

@@ -49,7 +49,7 @@ Dark is the default. The greys are neutral on purpose, so that the accent and th
 
 ### Accent color
 
-Readers can pick another accent under Settings. It is saved on that device. `web/src/lib/accent.ts` changes its lightness until it is readable on each theme's backgrounds: a contrast of at least 4.5 in light and 6 in dark. If you change `chalk` or `bank`, update the values there too; `web/tests/accent.test.ts` fails if a color is no longer readable. The default accent has hand-picked values for both themes.
+Readers can pick another accent under Settings. It is saved with their account. `web/src/lib/accent.ts` changes its lightness until it is readable on each theme's backgrounds: a contrast of at least 4.5 in light and 6 in dark. If you change `chalk` or `bank`, update the values there too; `web/tests/accent.test.ts` fails if a color is no longer readable. The default accent has hand-picked values for both themes.
 
 The presets leave out orange, because it means "starred".
 
