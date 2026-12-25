@@ -92,4 +92,4 @@ Something does not work, a feed looks wrong, or you have an idea? [Open an issue
 
 ## Licence
 
-[Apache 2.0](LICENSE)
+Copyright © 2026 Kavinraja Ganesan. DailyRill is free software under the [GNU Affero General Public License](LICENSE), version 3 only.

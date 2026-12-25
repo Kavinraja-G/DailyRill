@@ -50,8 +50,8 @@ Comments are about the code, not about you. If you disagree, say so. Sometimes t
 
 ## Licence
 
-DailyRill is under the [Apache License 2.0](LICENSE), and so is everything you contribute.
+DailyRill is under the [GNU Affero General Public License](LICENSE), version 3 only, and so is everything you contribute.
 
-Only send what you wrote yourself or are allowed to pass on under this licence. Code from projects under the GPL or AGPL cannot be used here, not even rewritten in another language.
+Only send what you wrote yourself or are allowed to pass on under this licence. If part of it comes from another project, even rewritten in another language, say which project and which licence it has.
 
 Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
