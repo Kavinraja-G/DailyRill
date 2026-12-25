@@ -34,8 +34,8 @@ const usage = `DailyRill, a self-hosted feed reader
 
 Usage:
   dailyrill [serve]                     run the server
-  dailyrill reset-password <username>   set a new password, re-enable the account and turn off two-factor login
-                                        (add -admin to also make it an admin)
+  dailyrill reset-password <username>   set a new password and re-enable the account; turns off two-factor login
+                                        and disconnects the login provider (add -admin to also make it an admin)
   dailyrill backup                      write a verified backup; safe while the server runs
   dailyrill restore <file>              replace the database with a backup; stop the server first
   dailyrill import <username> <file>    add an export from DailyRill or FreshRSS to an account
@@ -300,7 +300,7 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 		return err
 	}
 	enabled := false
-	up := store.UserUpdate{PasswordHash: &hash, Disabled: &enabled, NoTwoFactor: true}
+	up := store.UserUpdate{PasswordHash: &hash, Disabled: &enabled, NoTwoFactor: true, NoProvider: true}
 	if *admin {
 		up.IsAdmin = admin
 	}
@@ -310,6 +310,9 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 	fmt.Fprintln(os.Stderr, "Password changed. Every session of this account was logged out.")
 	if u.TwoFactor {
 		fmt.Fprintln(os.Stderr, "Two-factor login is off now. Turn it on again under Settings > Security.")
+	}
+	if u.OIDCLinked {
+		fmt.Fprintln(os.Stderr, "The login provider is disconnected. Log in with the password, then connect it again under Settings > Account.")
 	}
 	if !cfg.PasswordLogin {
 		fmt.Fprintln(os.Stderr, "Password login is off: set DAILYRILL_PASSWORD_LOGIN=true and restart to use it.")

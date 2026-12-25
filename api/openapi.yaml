@@ -160,6 +160,14 @@ paths:
       responses:
         "200": { description: Where to send the browser, content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unlinkOIDC
+      summary: Disconnect the login provider and log out every other session (recent login)
+      description: Refused if you could not log in any more, because you have no password or password login is off
+      responses:
+        "204": { description: Disconnected }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /me/app:
     post:
       operationId: startApp
@@ -329,6 +337,7 @@ paths:
                 is_admin: { type: boolean }
                 disabled: { type: boolean }
                 two_factor: { type: boolean, enum: [false], description: "Removes app, passkeys and recovery codes of someone who lost them" }
+                oidc_linked: { type: boolean, enum: [false], description: "Disconnects the login provider. Needs a password, which can be set in the same request" }
       responses:
         "200": { $ref: "#/components/responses/User" }
         default: { $ref: "#/components/responses/Error" }

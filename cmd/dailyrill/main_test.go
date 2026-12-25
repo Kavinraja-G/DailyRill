@@ -75,6 +75,9 @@ func TestResetPassword(t *testing.T) {
 		if _, err := st.AddPasskey(ctx, bob.ID, store.Passkey{CredentialID: []byte("id"), Credential: "{}"}, nil, nil); err != nil && !errors.Is(err, store.ErrConflict) {
 			t.Fatal(err)
 		}
+		if err := st.LinkIdentity(ctx, bob.ID, "https://id.example", "someone"); err != nil {
+			t.Fatal(err)
+		}
 		stdin(t, c.input)
 		err := run(ctx, "reset-password", c.args)
 		u, uerr := st.UserByName(ctx, bob.Username)
@@ -82,13 +85,13 @@ func TestResetPassword(t *testing.T) {
 			t.Fatal(uerr)
 		}
 		if c.fails != "" {
-			if err == nil || !strings.Contains(err.Error(), c.fails) || !u.Disabled || u.PasswordHash != "old" || !u.TwoFactor {
+			if err == nil || !strings.Contains(err.Error(), c.fails) || !u.Disabled || u.PasswordHash != "old" || !u.TwoFactor || !u.OIDCLinked {
 				t.Errorf("%v: %v, %+v", c.args, err, u)
 			}
 			continue
 		}
 		ok, verr := auth.VerifyPassword(ctx, u.PasswordHash, strings.TrimRight(c.input, "\r\n"))
-		if err != nil || verr != nil || !ok || u.Disabled || u.TwoFactor || u.IsAdmin != c.admin {
+		if err != nil || verr != nil || !ok || u.Disabled || u.TwoFactor || u.OIDCLinked || u.IsAdmin != c.admin {
 			t.Errorf("%v: %v, %v, %+v", c.args, err, verr, u)
 		}
 		if _, _, err := st.SessionUser(ctx, []byte("s"+c.input)); err == nil {

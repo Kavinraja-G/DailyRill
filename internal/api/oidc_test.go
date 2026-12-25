@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/cookiejar"
@@ -326,6 +328,100 @@ func TestOIDCFlow(t *testing.T) {
 	e.p.refuse = true
 	e.p.mu.Unlock()
 	e.browser("").signIn("", "/login?error=provider_refused")
+}
+
+// Someone who was in an account once must not keep a way in through the provider.
+func TestDisconnectProvider(t *testing.T) {
+	t.Parallel()
+	e := newOIDCEnv(t, false, true)
+	e.user("root", true)
+	bobUser, bobToken := e.user("bob", false)
+	const refused = "/login?error=signup_refused"
+	bob := func() string { t.Helper(); return e.call(bobToken, "GET", "/me", "", 200) }
+
+	// The attacker has a session of bob and connects a login of their own.
+	other, hash := auth.NewToken()
+	e.check(e.d.Store.CreateSession(ctx, store.NewSession{TokenHash: hash, UserID: bobUser.ID, TTL: time.Hour}))
+	e.p.who("sub-evil", "evil")
+	attacker := e.browser(other)
+	attacker.link("/?settings=account")
+	if !strings.Contains(bob(), `"oidc_linked":true`) {
+		t.Fatal("not connected")
+	}
+	// A second one would go unnoticed, so there is none, however it is tried.
+	if body := e.call(bobToken, "POST", "/me/oidc", "", 409); !strings.Contains(body, "already_connected") {
+		t.Error(body)
+	}
+	if err := e.d.Store.LinkIdentity(ctx, bobUser.ID, e.p.URL, "sub-second"); !errors.Is(err, store.ErrConflict) {
+		t.Error("a second login was connected:", err)
+	}
+
+	e.call(bobToken, "DELETE", "/me/oidc", "", 204)
+	if !strings.Contains(bob(), `"oidc_linked":false`) {
+		t.Error("still connected")
+	}
+	if status, _ := attacker.me(); status != 401 {
+		t.Error("the attacker's session goes on:", status)
+	}
+	e.browser("").signIn("", refused)
+
+	// What the attacker had started before that is worth nothing either.
+	other, hash = auth.NewToken()
+	e.check(e.d.Store.CreateSession(ctx, store.NewSession{TokenHash: hash, UserID: bobUser.ID, TTL: time.Hour}))
+	attacker = e.browser(other)
+	callback := attacker.linkCallback()
+	e.call(bobToken, "DELETE", "/me/oidc", "", 204)
+	if _, to := attacker.visit(callback); to != "/login?error=login_failed" || strings.Contains(bob(), `"oidc_linked":true`) {
+		t.Error("connected with something started before:", to)
+	}
+
+	// An admin can do it for others, but not lock them out.
+	admin := e.client()
+	admin.login("root", 200)
+	path := fmt.Sprintf("/users/%d", bobUser.ID)
+	e.check(e.d.Store.LinkIdentity(ctx, bobUser.ID, e.p.URL, "sub-evil"))
+	admin.call("PATCH", path, `{"oidc_linked":true}`, 400)
+	if body := admin.call("PATCH", path, `{"oidc_linked":false}`, 200); !strings.Contains(body, `"oidc_linked":false`) {
+		t.Error(body)
+	}
+	e.browser("").signIn("", refused)
+	e.call(bobToken, "GET", "/me", "", 401)
+
+	only, err := e.d.Store.CreateUserWithIdentity(ctx, "only", e.p.URL, "sub-only")
+	e.check(err)
+	e.p.who("sub-only", "only")
+	carol := e.client()
+	token, hash := auth.NewToken()
+	e.check(e.d.Store.CreateSession(ctx, store.NewSession{TokenHash: hash, UserID: only.ID, TTL: time.Hour}))
+	carol.jar.SetCookies(&url.URL{Scheme: "https", Host: "rss.test", Path: "/"}, []*http.Cookie{{Name: sessionCookie, Value: token, Path: "/"}})
+	carol.call("DELETE", "/me/oidc", "", 409, "no_password")
+	path = fmt.Sprintf("/users/%d", only.ID)
+	admin.call("PATCH", path, `{"oidc_linked":false}`, 409, "no_password")
+	carol.call("GET", "/me", "", 200)
+	admin.call("PATCH", path, `{"oidc_linked":false,"password":"some other words 27"}`, 200) // both at once
+	e.browser("").signIn("", refused)
+}
+
+// Where only the provider may be used, disconnecting would lock people out.
+func TestDisconnectWithoutPasswordLogin(t *testing.T) {
+	t.Parallel()
+	e := newOIDCEnv(t, false, false)
+	root, token := e.user("root", true)
+	bob, _ := e.user("bob", false)
+	for _, u := range []store.User{root, bob} {
+		e.check(e.d.Store.LinkIdentity(ctx, u.ID, e.p.URL, u.Username))
+	}
+	for _, q := range []req{{method: "DELETE", path: "/me/oidc"}, {method: "PATCH", path: fmt.Sprintf("/users/%d", bob.ID), body: `{"oidc_linked":false}`}} {
+		q.token = token
+		if w := e.serve(q); w.Code != 409 || !strings.Contains(w.Body.String(), "password_login_off") {
+			t.Errorf("%s %s: %d %s", q.method, q.path, w.Code, w.Body)
+		}
+	}
+	for _, u := range []store.User{root, bob} {
+		if u, err := e.d.Store.User(ctx, u.ID); err != nil || !u.OIDCLinked {
+			t.Error(u.Username, "was disconnected", err)
+		}
+	}
 }
 
 // The way back from the provider may lead to another copy of the server.

@@ -203,7 +203,11 @@ export interface paths {
         put?: never;
         /** Connect the login provider to your account (recent login) */
         post: operations["linkOIDC"];
-        delete?: never;
+        /**
+         * Disconnect the login provider and log out every other session (recent login)
+         * @description Refused if you could not log in any more, because you have no password or password login is off
+         */
+        delete: operations["unlinkOIDC"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1247,6 +1251,26 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    unlinkOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     startApp: {
         parameters: {
             query?: never;
@@ -1582,6 +1606,11 @@ export interface operations {
                      * @enum {boolean}
                      */
                     two_factor?: false;
+                    /**
+                     * @description Disconnects the login provider. Needs a password, which can be set in the same request
+                     * @enum {boolean}
+                     */
+                    oidc_linked?: false;
                 };
             };
         };
