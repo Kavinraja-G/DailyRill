@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Kavinraja-G/DailyRill/internal/auth"
 )
@@ -26,6 +27,8 @@ type Config struct {
 	AdminPassword  string
 	OIDC           *auth.OIDCConfig // nil when not set
 	OIDCName       string
+	BackupEvery    time.Duration // whole hours; 0 means never
+	BackupKeep     int
 }
 
 func Load() (*Config, error) {
@@ -41,6 +44,8 @@ func Load() (*Config, error) {
 		AdminUsername:  e.str("ADMIN_USERNAME", ""),
 		AdminPassword:  e.secret("ADMIN_PASSWORD"),
 		OIDCName:       e.str("OIDC_NAME", "single sign-on"),
+		BackupEvery:    e.interval("BACKUP_EVERY", "24h"),
+		BackupKeep:     e.num("BACKUP_KEEP", 7, 1, 1000),
 	}
 	if raw := e.str("BASE_URL", ""); raw != "" {
 		u, err := url.Parse(raw)
@@ -123,6 +128,27 @@ func (e *env) num(name string, fallback, lo, hi int) int {
 		e.fail(name, fmt.Sprintf("must be a number from %d to %d", lo, hi))
 	}
 	return v
+}
+
+// interval reads whole hours or days, such as 12h or 7d. "off" gives 0.
+func (e *env) interval(name, fallback string) time.Duration {
+	v := e.str(name, fallback)
+	if strings.EqualFold(v, "off") {
+		return 0
+	}
+	unit := time.Hour
+	number, ok := strings.CutSuffix(v, "h")
+	if !ok {
+		unit = 24 * time.Hour
+		number, ok = strings.CutSuffix(v, "d")
+	}
+	n, err := strconv.Atoi(number)
+	d := time.Duration(n) * unit
+	if !ok || err != nil || n < 1 || n > 9999 || d > 366*24*time.Hour {
+		e.fail(name, "must be a time from 1h to 366d, such as 12h or 7d, or off")
+		return 0
+	}
+	return d
 }
 
 func (e *env) list(name string) []string {

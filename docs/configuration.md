@@ -10,6 +10,8 @@ DailyRill is set up with environment variables. All are optional.
 | `DAILYRILL_DATA_DIR` | `data` (`/data` in the container) | Folder for the SQLite database and its backups. Must be on a local disk. Not used with Postgres |
 | `DAILYRILL_DATABASE_URL` | | Use Postgres instead of SQLite. See below |
 | `DAILYRILL_BASE_URL` | | Public address, such as `https://reader.example.com`. Needed for OIDC. With `https`, cookies are sent only over HTTPS |
+| `DAILYRILL_BACKUP_EVERY` | `24h` | How often to back up, in hours or days such as `12h` or `7d`, from `1h` to `366d`. `off` stops automatic backups. Not used with Postgres |
+| `DAILYRILL_BACKUP_KEEP` | `7` | How many backups to keep, 1 to 1000. Each is a full copy of the database |
 | `DAILYRILL_WORKERS` | `8` | Feeds fetched at the same time, 1 to 64 |
 | `DAILYRILL_TRUSTED_PROXIES` | | Networks of your reverse proxies, such as `172.16.0.0/12` |
 | `DAILYRILL_ALLOW_PRIVATE_NETWORKS` | | Private networks that feeds may be on, such as `192.168.1.0/24`. Applies to all users |

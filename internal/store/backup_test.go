@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -61,28 +62,59 @@ func TestBackupDuringWrites(t *testing.T) {
 
 func TestBackupRetention(t *testing.T) {
 	t.Parallel()
-	s := openDir(t, t.TempDir())
+	dir := t.TempDir()
+	s := openDir(t, dir)
 	newUser(t, s, "ann", true)
 	check(t, os.MkdirAll(s.backupDir(), 0o700))
 	for i := range 10 {
-		for _, prefix := range []string{backupPrefix, preUpgradePrefix + "1-"} {
+		for _, prefix := range []string{backupPrefix, fmt.Sprintf("%s%d-", preUpgradePrefix, i%3)} {
 			name := prefix + time.Date(2020, 1, i+1, 0, 0, 0, 0, time.UTC).Format(stampLayout) + ".db"
-			check(t, os.WriteFile(filepath.Join(s.backupDir(), name), nil, 0o600))
+			check(t, os.WriteFile(filepath.Join(s.backupDir(), name), nil, 0o600)) // all have today's file date
 		}
 	}
-	latest, err := s.Backup(ctx)
-	check(t, err)
-	normal, _ := filepath.Glob(filepath.Join(s.backupDir(), backupPrefix+"*.db"))
-	upgrade, _ := filepath.Glob(filepath.Join(s.backupDir(), preUpgradePrefix+"*.db"))
-	if len(normal) != keepBackups || len(upgrade) != keepPreUpgrade || !slices.Contains(normal, latest) {
-		t.Fatalf("kept %d and %d", len(normal), len(upgrade))
+	kept := func(prefix string) (days []string) {
+		t.Helper()
+		for _, b := range must(first(s.Backups())) {
+			if strings.HasPrefix(b.Name, prefix) {
+				days = append(days, b.CreatedAt.Format("0102"))
+			}
+		}
+		return days
 	}
-	// The oldest go first.
-	slices.Sort(normal)
-	if !strings.Contains(normal[0], "20200105") {
-		t.Errorf("oldest kept %s", normal[0])
+	today := time.Now().UTC().Format("0102")
+	must(s.Backup(ctx))
+	if got := kept(backupPrefix); !slices.Equal(got, []string{today, "0110", "0109", "0108", "0107", "0106", "0105"}) {
+		t.Errorf("kept %v", got)
+	}
+	if got := kept(preUpgradePrefix); len(got) != 10 {
+		t.Errorf("an ordinary backup removed some from before an upgrade: %v", got)
+	}
+	s.KeepBackups = 3
+	must(s.Backup(ctx))
+	if got := kept(backupPrefix); !slices.Equal(got, []string{today, today, "0110"}) {
+		t.Errorf("after keeping fewer: %v", got)
+	}
+
+	// An upgrade makes a copy whatever the settings are, and leaves the others alone.
+	for i := range 20 {
+		name := backupPrefix + time.Date(2019, 1, i+1, 0, 0, 0, 0, time.UTC).Format(stampLayout) + ".db"
+		check(t, os.WriteFile(filepath.Join(s.backupDir(), name), nil, 0o600))
+	}
+	check(t, s.Close())
+	script, err := migrationFiles.ReadFile("migrations/sqlite/0001_init.sql")
+	check(t, err)
+	s, err = openWith(ctx, dir, fstest.MapFS{"migrations/sqlite/0001_init.sql": {Data: script}, "migrations/sqlite/0002_next.sql": {Data: []byte("SELECT 1;")}})
+	check(t, err)
+	defer s.Close()
+	if got := kept(backupPrefix); len(got) != 23 {
+		t.Errorf("an upgrade left %d ordinary backups", len(got))
+	}
+	if got := kept(preUpgradePrefix); !slices.Equal(got, []string{today, "0110", "0109"}) {
+		t.Errorf("from before an upgrade: %v", got)
 	}
 }
+
+func first(list []Backup, _, err error) ([]Backup, error) { return list, err }
 
 func TestRestore(t *testing.T) {
 	t.Parallel()

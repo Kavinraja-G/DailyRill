@@ -12,7 +12,11 @@ Do not copy `dailyrill.db` while the server runs: the newest changes may be in t
 
 ## Backups
 
-DailyRill makes a backup every day, checks it for damage, and keeps the last 7. A failed backup shows up in the log and under Settings.
+DailyRill makes a backup every day, checks it for damage, and keeps the last 7. A failed backup is tried again an hour later, and shows up in the log and under Settings.
+
+Change this with [`DAILYRILL_BACKUP_EVERY` and `DAILYRILL_BACKUP_KEEP`](configuration.md#general). Each backup is a full copy, so plan disk space for all of them. A backup made by hand counts too: the next automatic one comes a full interval after it.
+
+If other software backs up your server, `DAILYRILL_BACKUP_EVERY=off` stops the automatic ones. It must take a snapshot of the whole data folder at one moment, or copy a file made with `dailyrill backup`. Before an upgrade changes the database, DailyRill always makes a copy, and keeps the last 3 of those.
 
 A backup on the same disk does not survive the loss of that disk. **Copy `backups/` to another machine**, for example with a nightly `rsync` or your usual backup tool.
 
@@ -34,7 +38,7 @@ docker compose up -d
 
 ## Postgres
 
-With Postgres, `backup`, `restore` and the daily backups are not available, because Postgres has better tools. Use the automatic backups of your provider, or run this every day and copy the file to another machine:
+With Postgres, `backup`, `restore` and automatic backups are not available, because Postgres has better tools. Use the automatic backups of your provider, or run this every day and copy the file to another machine:
 
 ```sh
 docker compose -f compose.postgres.yaml exec -T db pg_dump -U dailyrill -Fc dailyrill > dailyrill.dump

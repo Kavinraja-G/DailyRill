@@ -46,6 +46,9 @@ func (s *Store) Backup(ctx context.Context) (string, error) {
 		return "", ErrOwnBackups
 	}
 	path, err := s.backup(ctx, backupPrefix)
+	if err == nil {
+		err = prune(s.backupDir(), backupPrefix, s.KeepBackups)
+	}
 	s.backups.errMu.Lock()
 	s.backups.lastErr = err
 	s.backups.errMu.Unlock()
@@ -84,7 +87,7 @@ func (s *Store) backup(ctx context.Context, prefix string) (string, error) {
 		return "", err
 	}
 	syncDir(s.backupDir())
-	return final, errors.Join(prune(s.backupDir(), backupPrefix, keepBackups), prune(s.backupDir(), preUpgradePrefix, keepPreUpgrade))
+	return final, nil
 }
 
 // Backups lists backups, newest first, and the error of the latest run, if any.
@@ -102,9 +105,17 @@ func (s *Store) Backups() ([]Backup, error, error) {
 		if err != nil || filepath.Ext(e.Name()) != ".db" {
 			continue
 		}
-		list = append(list, Backup{e.Name(), info.Size(), info.ModTime().UTC().Truncate(time.Second)})
+		// The file's own date changes when someone copies the folder.
+		at, err := time.Parse(stampLayout, stamp(e.Name()))
+		if err != nil {
+			at = info.ModTime().UTC()
+		}
+		list = append(list, Backup{e.Name(), info.Size(), at})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.After(list[j].CreatedAt) })
+	for i := range list {
+		list[i].CreatedAt = list[i].CreatedAt.Truncate(time.Second)
+	}
 	s.backups.errMu.Lock()
 	defer s.backups.errMu.Unlock()
 	return list, s.backups.lastErr, nil
@@ -194,6 +205,12 @@ func Lock(dir string) (unlock func(), err error) {
 	return func() { db.Close() }, nil
 }
 
+// stamp is the part of a backup's name that says when it was made.
+func stamp(name string) string {
+	name = strings.TrimSuffix(name, ".db")
+	return name[max(0, len(name)-len(stampLayout)):]
+}
+
 func prune(dir, prefix string, keep int) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -208,10 +225,11 @@ func prune(dir, prefix string, keep int) error {
 	if len(names) <= keep {
 		return nil
 	}
-	stamp := func(name string) string { return name[max(0, len(name)-len(stampLayout)-len(".db")):] }
 	sort.Slice(names, func(i, j int) bool { return stamp(names[i]) > stamp(names[j]) })
 	for _, name := range names[keep:] {
-		err = errors.Join(err, os.Remove(filepath.Join(dir, name)))
+		if e := os.Remove(filepath.Join(dir, name)); !errors.Is(e, os.ErrNotExist) { // another run may be faster
+			err = errors.Join(err, e)
+		}
 	}
 	return err
 }

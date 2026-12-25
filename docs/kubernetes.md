@@ -23,7 +23,7 @@ Open <http://localhost:8080> and create your account before you make the server 
 
 The volume must be on a disk. **Do not use NFS or SMB,** because SQLite can lose data there. If that is your default storage class, set `storageClassName` in `sqlite/volume.yaml`.
 
-DailyRill makes a checked backup every day, but on the same volume. Copy `/data/backups` elsewhere, or take snapshots of the volume.
+DailyRill makes a checked backup every day, but on the same volume. Its size must fit the database and all [backups you keep](configuration.md#general). Copy `/data/backups` elsewhere, or take snapshots of the volume.
 
 ## Postgres
 

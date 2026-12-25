@@ -39,7 +39,10 @@ type Store struct {
 	dir     string // of SQLite
 	address string // of Postgres
 
-	backups backupState
+	// KeepBackups is how many Backup leaves on disk, not counting those from
+	// before an upgrade.
+	KeepBackups int
+	backups     backupState
 }
 
 const dbName = "dailyrill.db"
@@ -81,7 +84,7 @@ func openWith(ctx context.Context, dir string, migrations fs.FS) (*Store, error)
 	}
 	w := &database{DB: db}
 	w.SetMaxOpenConns(1)
-	s := &Store{w: w, dir: dir}
+	s := &Store{w: w, dir: dir, KeepBackups: keepBackups}
 	if err := s.migrate(ctx, migrations, "sqlite"); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
@@ -130,6 +133,9 @@ func (s *Store) migrate(ctx context.Context, migrations fs.FS, kind string) erro
 	if version > 0 && version < len(names) && !s.w.pg {
 		if _, err := s.backup(ctx, fmt.Sprintf("%s%d-", preUpgradePrefix, version)); err != nil {
 			return fmt.Errorf("backup before upgrade: %w", err)
+		}
+		if err := prune(s.backupDir(), preUpgradePrefix, keepPreUpgrade); err != nil {
+			return err
 		}
 	}
 	for i := version; i < len(names); i++ {

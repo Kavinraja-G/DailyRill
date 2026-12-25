@@ -157,8 +157,10 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	background.Go(func() { st.Lead(bgCtx, log, sched.Run) })
 	if st.OnPostgres() {
 		background.Go(func() { bus.Connect(bgCtx, st, log) })
+	} else if cfg.BackupEvery > 0 {
+		background.Go(func() { scheduledBackups(bgCtx, st, log, cfg.BackupEvery) })
 	} else {
-		background.Go(func() { dailyBackups(bgCtx, st, log) })
+		log.Info("scheduled backups are off")
 	}
 	defer background.Wait()
 	defer stopBackground()
@@ -185,7 +187,11 @@ func openStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
 	if cfg.DatabaseURL != "" {
 		return store.OpenPostgres(ctx, cfg.DatabaseURL)
 	}
-	return store.Open(ctx, cfg.DataDir)
+	st, err := store.Open(ctx, cfg.DataDir)
+	if err == nil {
+		st.KeepBackups = cfg.BackupKeep
+	}
+	return st, err
 }
 
 func databaseName(st *store.Store) string {
@@ -216,41 +222,6 @@ func createConfiguredAdmin(ctx context.Context, cfg *config.Config, st *store.St
 	}
 	log.Info("created the admin account", "username", cfg.AdminUsername)
 	return nil
-}
-
-// dailyBackups backs up once the newest backup is a day old, also after downtime.
-func dailyBackups(ctx context.Context, st *store.Store, log *slog.Logger) {
-	const every = 24 * time.Hour
-	for {
-		wait := every
-		list, _, err := st.Backups()
-		if err != nil {
-			log.Error("could not list backups", "error", err)
-		}
-		if len(list) > 0 {
-			wait = every - time.Since(list[0].CreatedAt)
-		} else if has, err := st.HasUsers(ctx); err == nil && has {
-			wait = 0
-		} else {
-			wait = time.Hour // nothing to back up yet
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(max(wait, time.Minute)):
-		}
-		if has, err := st.HasUsers(ctx); err != nil || !has {
-			continue
-		}
-		if _, err := st.Backup(ctx); err != nil && ctx.Err() == nil {
-			log.Error("BACKUP FAILED; trying again in an hour", "error", err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Hour):
-			}
-		}
-	}
 }
 
 func resetPassword(ctx context.Context, cfg *config.Config, args []string) error {

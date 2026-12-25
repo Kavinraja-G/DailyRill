@@ -24,7 +24,7 @@ flowchart LR
 
 | Package | Job | Knows nothing about |
 |---|---|---|
-| `cmd/dailyrill` | Commands, start-up, shutdown, daily backups | |
+| `cmd/dailyrill` | Commands, start-up, shutdown, scheduled backups | |
 | `internal/config` | Reads and checks environment variables | |
 | `internal/api` | HTTP: routes, sessions, permissions, serving the web app | SQL |
 | `internal/store` | All SQL, migrations, backups | HTTP |

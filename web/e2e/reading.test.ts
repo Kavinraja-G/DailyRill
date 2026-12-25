@@ -234,6 +234,7 @@ test('an article opened by its address is marked read, even if the list loads la
 	await page.goto(href!);
 	await expect(page.getByRole('main').getByRole('link', { name: story(4) })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Keep unread' })).toHaveAttribute('aria-pressed', 'false');
+	await page.unrouteAll({ behavior: 'ignoreErrors' }); // a check for news may still be held up
 });
 
 test('settings open over the reader and give way to Escape, the backdrop and Back', async ({ page, site }) => {
@@ -440,4 +441,23 @@ test('a star shows up under Starred even if saving it is slow', async ({ page, s
 	await page.keyboard.press('s');
 	await page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: 'Starred' }).click();
 	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
+
+for (const [name, env, text] of [
+	['as usual', {}, 'makes a backup every day, checks it for damage, and keeps the last 7.'],
+	['as set up', { DAILYRILL_BACKUP_EVERY: '7d', DAILYRILL_BACKUP_KEEP: '1' }, 'makes a backup every 7 days, checks it for damage, and keeps the latest one.'],
+	['off', { DAILYRILL_BACKUP_EVERY: 'off' }, 'Automatic backups are off.']
+] as const)
+	test.describe(() => {
+		test.use({ env });
+		test(`Settings show the backup schedule: ${name}`, async ({ page }) => {
+			await setUp(page);
+			await page.goto('/?settings=backups');
+			const dialog = page.getByRole('dialog');
+			await expect(dialog.getByText(text)).toBeVisible();
+			await dialog.getByRole('button', { name: 'Back up now' }).click();
+			await expect(page.getByText('Backup made and checked')).toBeVisible();
+			await expect(dialog.getByRole('listitem').filter({ hasText: 'KB' })).toHaveCount(1);
+		});
+	});

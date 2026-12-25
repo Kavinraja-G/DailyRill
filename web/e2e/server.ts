@@ -27,7 +27,8 @@ export class Site {
 	}
 }
 
-export const test = base.extend<{ site: Site; data: string; server: string }>({
+export const test = base.extend<{ site: Site; data: string; env: Record<string, string>; server: string }>({
+	env: [{}, { option: true }],
 	site: async ({}, use) => {
 		const site = new Site();
 		const http = createServer((req, res) => {
@@ -56,9 +57,9 @@ export const test = base.extend<{ site: Site; data: string; server: string }>({
 		await use(data);
 		await rm(data, { recursive: true, force: true });
 	},
-	server: async ({ data }, use) => {
+	server: async ({ data, env }, use) => {
 		const child = spawn('../bin/dailyrill', [], {
-			env: { DAILYRILL_LISTEN: '127.0.0.1:0', DAILYRILL_DATA_DIR: data, DAILYRILL_ALLOW_PRIVATE_NETWORKS: '127.0.0.0/8' }
+			env: { DAILYRILL_LISTEN: '127.0.0.1:0', DAILYRILL_DATA_DIR: data, DAILYRILL_ALLOW_PRIVATE_NETWORKS: '127.0.0.0/8', ...env }
 		});
 		const address = await new Promise<string>((ok, fail) => {
 			let log = '';

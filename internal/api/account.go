@@ -452,5 +452,6 @@ func (s *server) writeBackups(w http.ResponseWriter, status int) error {
 	if lastErr != nil {
 		msg = lastErr.Error()
 	}
-	return writeJSON(w, status, map[string]any{"backups": list, "last_error": msg, "managed": !s.Store.OnPostgres()})
+	return writeJSON(w, status, map[string]any{"backups": list, "last_error": msg, "managed": !s.Store.OnPostgres(),
+		"every_hours": int(s.Config.BackupEvery.Hours()), "keep": s.Config.BackupKeep})
 }

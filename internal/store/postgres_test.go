@@ -395,6 +395,7 @@ func TestListenNoticesSilence(t *testing.T) {
 	// Something between us and Postgres that swallows everything once it is dead.
 	u, err := url.Parse(address)
 	check(t, err)
+	postgres := u.Host
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	check(t, err)
 	defer l.Close()
@@ -418,7 +419,7 @@ func TestListenNoticesSilence(t *testing.T) {
 			if err != nil {
 				return
 			}
-			pg, err := net.Dial("tcp", u.Host)
+			pg, err := net.Dial("tcp", postgres)
 			if err != nil {
 				c.Close()
 				return
@@ -431,8 +432,15 @@ func TestListenNoticesSilence(t *testing.T) {
 	s.address = u.String()
 	runCtx, cancel := context.WithTimeout(ctx, 4*leaderCheck)
 	defer cancel()
-	err = s.listen(runCtx, 100*time.Millisecond, func() { time.AfterFunc(time.Second, func() { dead.Store(true) }) }, func(string) {})
-	if err == nil || runCtx.Err() != nil {
-		t.Errorf("the dead connection went unnoticed: %v", err)
+	var died time.Time
+	err = s.listen(runCtx, 100*time.Millisecond, func() {
+		time.AfterFunc(time.Second, func() { dead.Store(true) })
+		died = time.Now().Add(time.Second)
+	}, func(string) {})
+	if died.IsZero() {
+		t.Fatal("never connected:", err)
+	}
+	if took := time.Since(died); err == nil || runCtx.Err() != nil || took < 0 {
+		t.Errorf("ended %v after the connection died: %v", took, err)
 	}
 }

@@ -576,6 +576,10 @@ export interface components {
         Backups: {
             /** @description False with Postgres, which DailyRill does not back up */
             managed: boolean;
+            /** @description How often a backup is made; 0 if the schedule is off */
+            every_hours: number;
+            /** @description How many are kept, not counting those from before an upgrade */
+            keep: number;
             /** @description Empty when the latest backup passed its integrity check */
             last_error: string;
             backups: {
