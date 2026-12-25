@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Kavinraja-G/DailyRill/security/advisories/new
+    about: Please do this in private, not in an issue.
+  - name: Read the documentation
+    url: https://github.com/Kavinraja-G/DailyRill#documentation
+    about: Setting up, backups, upgrades, Kubernetes and more.

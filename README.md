@@ -36,9 +36,13 @@ Then open <http://localhost:8080> and create your account. The first account is 
 | For | Read |
 |---|---|
 | Running a server | [Configuration](docs/configuration.md), [Backups and upgrades](docs/operations.md), [Kubernetes](docs/kubernetes.md) |
-| Working on the code | [Development](docs/development.md), [Architecture](docs/architecture.md), [Data model](docs/data-model.md), [Performance](docs/performance.md) |
+| Working on the code | [Development](DEVELOPMENT.md), [Architecture](docs/architecture.md), [Data model](docs/data-model.md), [Performance](docs/performance.md) |
 | Understanding choices | [Design decisions](docs/decisions.md), [Security](docs/security.md), [Visual design](docs/visual-design.md) |
 | Building a client | [API description](api/openapi.yaml) (OpenAPI 3.1), [The export file](docs/export-format.md) |
+
+## Help and contributing
+
+Something does not work, a feed looks wrong, or you have an idea? [Open an issue](https://github.com/Kavinraja-G/DailyRill/issues/new/choose). To change something yourself, start with [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems [in private](SECURITY.md).
 
 ## Licence
 

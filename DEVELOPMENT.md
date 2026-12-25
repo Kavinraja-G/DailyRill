@@ -1,6 +1,33 @@
 # Development
 
-You need Go 1.27, and Node 22.17 or newer. Docker is only needed for the image.
+How to build, change and test DailyRill. If you want to send a change, read [CONTRIBUTING.md](CONTRIBUTING.md) too.
+
+## First run
+
+You need Git, Make, Go 1.27, and Node 22.17 or newer. Docker is only needed for the image and for tests with Postgres. `make test` also needs a C compiler such as GCC, because Go's race detector does.
+
+```sh
+git clone https://github.com/Kavinraja-G/DailyRill.git
+cd DailyRill
+make
+DAILYRILL_DATA_DIR=$(mktemp -d) ./bin/dailyrill
+```
+
+Open <http://localhost:8080> and create an account. The data is in a temporary folder, so you can break things without harm. Without `DAILYRILL_DATA_DIR`, it goes into `data/`, which Git ignores.
+
+## Where things are
+
+| Folder | What is in it |
+|---|---|
+| `cmd/dailyrill` | The program: commands, start-up and shutdown |
+| `internal` | The server, one package per job |
+| `web` | The web app (Svelte), with its browser tests in `web/e2e` |
+| `api/openapi.yaml` | The contract between the two |
+| `deploy/kubernetes` | Manifests, and a test for them |
+| `bench` | The benchmark |
+| `docs` | Documentation for people who run or change DailyRill |
+
+[Architecture](docs/architecture.md) explains how the parts work together, [Data model](docs/data-model.md) what is stored, and [Design decisions](docs/decisions.md) why it is like this.
 
 ## Everyday commands
 
@@ -12,7 +39,7 @@ You need Go 1.27, and Node 22.17 or newer. Docker is only needed for the image.
 | `make test-kubernetes` | The manifests on a throwaway cluster. Needs Docker, kubectl and [kind](https://kind.sigs.k8s.io) |
 | `make check` | Formatting, `go vet`, and web type checks |
 | `make e2e` | Browser tests against the built program. Once: `cd web && npx playwright install chromium` |
-| `make bench` | Performance against the targets; see [bench/README.md](../bench/README.md) |
+| `make bench` | Performance against the targets; see [bench/README.md](bench/README.md) |
 | `make help` | Everything else |
 
 For live reload, run these in two terminals and open the address Vite prints:
@@ -31,6 +58,12 @@ To follow a feed on your own machine while testing, set `DAILYRILL_ALLOW_PRIVATE
 3. Run `npm run api` in `web/` to update the types, then add the call to `web/src/lib/api.ts`.
 
 If the route takes the id of something, add it to the isolation test in `internal/api`, which calls it as the wrong user.
+
+## Changing the database
+
+The tables are in `internal/store/migrations`, once for SQLite and once for Postgres. Change both.
+
+There is no release yet, so for now edit `0001_init.sql` and start with a fresh data folder. From the first release on, each change gets a file of its own; see [Changing the schema](docs/data-model.md#changing-the-schema).
 
 ## Tests
 

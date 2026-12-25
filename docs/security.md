@@ -24,4 +24,4 @@
 
 ## Reporting a problem
 
-Please report vulnerabilities privately through the repository's Security tab on GitHub, not in a public issue.
+Please report it in private. [SECURITY.md](../SECURITY.md) says how.
