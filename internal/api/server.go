@@ -39,7 +39,10 @@ type server struct {
 	// logins holds a slot for each login being checked. The database handles one
 	// write at a time, so a flood of logins must not fill its queue.
 	logins chan struct{}
-	routes []string
+	// oidcStarts is the same for logins through a provider. They are apart, so
+	// that a provider that does not answer cannot hold up password logins.
+	oidcStarts chan struct{}
+	routes     []string
 }
 
 type (
@@ -53,7 +56,7 @@ func New(d Deps) http.Handler {
 }
 
 func build(d Deps) (http.Handler, *server) {
-	s := &server{Deps: d, logins: make(chan struct{}, 4)}
+	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4)}
 	mux := http.NewServeMux()
 	public := func(route string, h publicHandler) {
 		s.routes = append(s.routes, route)

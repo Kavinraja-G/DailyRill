@@ -97,7 +97,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	// Counted per address and name, never per name alone: otherwise anyone
 	// could lock a user out by guessing badly.
 	key := s.clientIP(r) + "\x00" + strings.ToLower(strings.TrimSpace(in.Username))
-	release, err := s.loginSlot(r)
+	release, err := takeSlot(r, s.logins)
 	if err != nil {
 		return err
 	}
@@ -129,11 +129,11 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, http.StatusOK, u)
 }
 
-// loginSlot waits until few enough logins are being checked.
-func (s *server) loginSlot(r *http.Request) (release func(), err error) {
+// takeSlot waits until one of the slots is free.
+func takeSlot(r *http.Request, slots chan struct{}) (release func(), err error) {
 	select {
-	case s.logins <- struct{}{}:
-		return func() { <-s.logins }, nil
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}
@@ -199,7 +199,7 @@ func (s *server) oidcStart(w http.ResponseWriter, r *http.Request) error {
 		}
 		linkTo = u.ID
 	}
-	release, err := s.loginSlot(r)
+	release, err := takeSlot(r, s.oidcStarts)
 	if err != nil {
 		return err
 	}
@@ -296,7 +296,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u store.
 	}
 	if u.HasPassword {
 		key := "password\x00" + strconv.FormatInt(u.ID, 10)
-		release, err := s.loginSlot(r)
+		release, err := takeSlot(r, s.logins)
 		if err != nil {
 			return err
 		}

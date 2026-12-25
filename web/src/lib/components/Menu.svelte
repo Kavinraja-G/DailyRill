@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+	import { lazy } from '#lib/lazy.ts';
 	import Icon from './Icon.svelte';
 
 	let { label, items }: { label: string; items: MenuItem[] } = $props();
@@ -19,7 +20,7 @@
 </button>
 <!-- Loaded on first use: with hundreds of feeds, most menus are never opened. -->
 {#if open && button}
-	{#await import('./MenuPopup.svelte') then { default: MenuPopup }}
-		<MenuPopup anchor={button} {items} onclose={() => (open = false)} />
+	{#await lazy(import('./MenuPopup.svelte'), () => (open = false)) then part}
+		{#if part}<part.default anchor={button} {items} onclose={() => (open = false)} />{/if}
 	{/await}
 {/if}

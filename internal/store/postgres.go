@@ -56,11 +56,15 @@ func openPool(address string, readOnly bool) (*database, error) {
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
 		return nil, errors.New("the Postgres address must look like postgres://user:password@host/database")
 	}
+	q := u.Query()
 	if readOnly {
-		q := u.Query()
 		q.Set("default_transaction_read_only", "on")
-		u.RawQuery = q.Encode()
+	} else {
+		// If this machine disappears in the middle of a write, Postgres must give
+		// up on it soon, because the writes of all other copies wait for that one.
+		q.Set("idle_in_transaction_session_timeout", "15s")
 	}
+	u.RawQuery = q.Encode()
 	db, err := sql.Open("pgx", u.String())
 	if err != nil {
 		return nil, err
@@ -165,6 +169,10 @@ func (s *Store) Notify(ctx context.Context, message string) error {
 
 // Listen receives messages until the connection is lost or ctx ends.
 func (s *Store) Listen(ctx context.Context, connected func(), receive func(message string)) error {
+	return s.listen(ctx, time.Minute, connected, receive)
+}
+
+func (s *Store) listen(ctx context.Context, checkEvery time.Duration, connected func(), receive func(message string)) error {
 	conn, err := pgx.Connect(ctx, s.address)
 	if err != nil {
 		return err
@@ -180,7 +188,7 @@ func (s *Store) Listen(ctx context.Context, connected func(), receive func(messa
 	connected()
 	for {
 		// Checked now and then, because a connection can die in silence.
-		waitCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		waitCtx, cancel := context.WithTimeout(ctx, checkEvery)
 		n, err := conn.WaitForNotification(waitCtx)
 		cancel()
 		switch {
@@ -189,7 +197,10 @@ func (s *Store) Listen(ctx context.Context, connected func(), receive func(messa
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case waitCtx.Err() != nil && !conn.IsClosed():
-			if err := conn.Ping(ctx); err != nil {
+			pingCtx, cancel := context.WithTimeout(ctx, leaderCheck)
+			err := conn.Ping(pingCtx)
+			cancel()
+			if err != nil {
 				return err
 			}
 		default:

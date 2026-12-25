@@ -37,9 +37,15 @@
 					try {
 						var n = Number(sessionStorage.getItem(key));
 						if (n >= 5) return;
-						sessionStorage.setItem(key, n + 1);
 						setTimeout(function () {
-							location.reload();
+							// Without a connection, a reload would only lose the page.
+							fetch('/livez', { cache: 'no-store' })
+								.then(function (res) {
+									if (!res.ok) return;
+									sessionStorage.setItem(key, n + 1);
+									location.reload();
+								})
+								.catch(function () {});
 						}, 1000 * (n + 1));
 					} catch (e) {}
 				}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -369,4 +371,68 @@ func TestMessagesReachEveryServer(t *testing.T) {
 	receive(1, "{}")
 	buses[1].Publish(events.Event{Name: events.FeedUpdated, UserID: 5, Data: events.FeedUpdate{FeedID: 9}})
 	receive(0, `{"feed_id":9,"new_articles":0}`)
+}
+
+// A machine that disappears must not keep the lock that all writes wait for.
+func TestPostgresGivesUpOnLostWriters(t *testing.T) {
+	t.Parallel()
+	s, err := OpenPostgres(ctx, pgAddress(t))
+	check(t, err)
+	defer s.Close()
+	var limit string
+	check(t, s.w.QueryRowContext(ctx, "SHOW idle_in_transaction_session_timeout").Scan(&limit))
+	if limit != "15s" {
+		t.Errorf("limit %q", limit)
+	}
+}
+
+func TestListenNoticesSilence(t *testing.T) {
+	t.Parallel()
+	address := pgAddress(t)
+	s, err := OpenPostgres(ctx, address)
+	check(t, err)
+	defer s.Close()
+	// Something between us and Postgres that swallows everything once it is dead.
+	u, err := url.Parse(address)
+	check(t, err)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	check(t, err)
+	defer l.Close()
+	var dead atomic.Bool
+	pass := func(to, from net.Conn) {
+		defer to.Close()
+		buf := make([]byte, 4096)
+		for {
+			n, err := from.Read(buf)
+			if err != nil {
+				return
+			}
+			if !dead.Load() {
+				to.Write(buf[:n])
+			}
+		}
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			pg, err := net.Dial("tcp", u.Host)
+			if err != nil {
+				c.Close()
+				return
+			}
+			go pass(pg, c)
+			go pass(c, pg)
+		}
+	}()
+	u.Host = l.Addr().String()
+	s.address = u.String()
+	runCtx, cancel := context.WithTimeout(ctx, 4*leaderCheck)
+	defer cancel()
+	err = s.listen(runCtx, 100*time.Millisecond, func() { time.AfterFunc(time.Second, func() { dead.Store(true) }) }, func(string) {})
+	if err == nil || runCtx.Err() != nil {
+		t.Errorf("the dead connection went unnoticed: %v", err)
+	}
 }

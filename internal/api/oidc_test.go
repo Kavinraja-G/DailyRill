@@ -317,3 +317,33 @@ func TestOIDCAcrossServers(t *testing.T) {
 		}
 	}
 }
+
+func TestHangingProviderLeavesPasswordLoginAlone(t *testing.T) {
+	t.Parallel()
+	asked := make(chan bool, 10)
+	stop := make(chan struct{})
+	provider := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked <- true; <-stop }))
+	defer provider.Close()
+	defer close(stop)
+	e := newEnv(t, func(d *Deps) {
+		d.OIDC = auth.NewOIDC(auth.OIDCConfig{Issuer: provider.URL, ClientID: "c", ClientSecret: "s", RedirectURL: "http://x/cb"}, d.Store)
+	})
+	e.user("root", true)
+	app := httptest.NewServer(e.h)
+	defer app.Close()
+	client := &http.Client{Timeout: 5 * time.Second}
+	for range 4 {
+		go client.Get(app.URL + "/api/v1/auth/oidc/start")
+	}
+	for range 4 {
+		<-asked
+	}
+	res, err := client.Post(app.URL+"/api/v1/session", "application/json", strings.NewReader(`{"username":"root","password":"wrong"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Error(res.StatusCode)
+	}
+}

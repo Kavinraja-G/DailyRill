@@ -354,3 +354,22 @@ test('files missing during an update do not break the page', async ({ browser, s
 	await page.getByRole('link', { name: 'Settings' }).click();
 	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 15_000 });
 });
+
+test('a click without a connection does not lose the article', async ({ browser, server, site }) => {
+	const context = await browser.newContext({ baseURL: server, serviceWorkers: 'block' });
+	const page = await context.newPage();
+	await setUp(page);
+	await follow(page, site.url);
+	await page.getByRole('main').getByRole('link', { name: story(1) }).click();
+	await expect(page.getByRole('article')).toContainText('Text of story 1.');
+
+	await context.setOffline(true);
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await expect(page.getByText('No connection to the server')).toBeVisible();
+	await page.waitForTimeout(1500); // a reload would come after a second
+	await expect(page.getByRole('article')).toContainText('Text of story 1.');
+
+	await context.setOffline(false);
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 15_000 });
+});

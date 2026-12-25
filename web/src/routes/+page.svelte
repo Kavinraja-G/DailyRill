@@ -14,6 +14,7 @@
 	import Segments from '#lib/components/Segments.svelte';
 	import Shortcuts from '#lib/components/Shortcuts.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
+	import { lazy } from '#lib/lazy.ts';
 	import { library } from '#lib/library.svelte.ts';
 	import { openLink } from '#lib/platform.ts';
 	import { prefs } from '#lib/session.svelte.ts';
@@ -104,6 +105,7 @@
 		return '/?' + p;
 	}
 	const close = () => goto(link(), { replace: true, reset: false });
+	const closeSettings = () => goto(link(openID), { replace: true, reset: false });
 
 	async function step(by: number) {
 		const i = stream.articles.findIndex((a) => a.id === openID);
@@ -325,8 +327,8 @@
 	<Modal title="Keyboard shortcuts" onclose={() => (dialog = null)}><Shortcuts /></Modal>
 {/if}
 {#if settings !== null}
-	{#await import('#lib/components/settings/SettingsDialog.svelte') then { default: SettingsDialog }}
-		<SettingsDialog section={settings} href={settingsLink} onclose={() => goto(link(openID), { replace: true, reset: false })} />
+	{#await lazy(import('#lib/components/settings/SettingsDialog.svelte'), closeSettings) then part}
+		{#if part}<part.default section={settings} href={settingsLink} onclose={closeSettings} />{/if}
 	{/await}
 {/if}
 {#if editing}<EditItem item={editing} onclose={() => (editing = null)} />{/if}
