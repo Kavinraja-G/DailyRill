@@ -88,7 +88,7 @@ paths:
               required: [new_password]
               properties:
                 current_password: { type: string, description: Required if the account already has a password }
-                new_password: { type: string, minLength: 10, maxLength: 256 }
+                new_password: { type: string, minLength: 12, maxLength: 256, description: Passwords that are easy to guess are refused }
       responses:
         "204": { description: Changed }
         default: { $ref: "#/components/responses/Error" }
@@ -147,7 +147,7 @@ paths:
               required: [username, password]
               properties:
                 username: { type: string, minLength: 1, maxLength: 64 }
-                password: { type: string, minLength: 10, maxLength: 256 }
+                password: { type: string, minLength: 12, maxLength: 256, description: Passwords that are easy to guess are refused }
                 is_admin: { type: boolean, default: false }
       responses:
         "201": { $ref: "#/components/responses/User" }
@@ -164,7 +164,7 @@ paths:
             schema:
               type: object
               properties:
-                password: { type: string, minLength: 10, maxLength: 256 }
+                password: { type: string, minLength: 12, maxLength: 256, description: Passwords that are easy to guess are refused }
                 is_admin: { type: boolean }
                 disabled: { type: boolean }
       responses:

@@ -110,7 +110,7 @@ test('an admin adds someone, who sees only their own feeds', async ({ page, site
 	await settings.getByRole('link', { name: 'People' }).click();
 	await page.getByRole('button', { name: 'Add someone' }).click();
 	await page.getByLabel('Username').fill('guest');
-	await page.getByRole('dialog', { name: 'Add someone' }).getByLabel('Password').fill('first password');
+	await page.getByRole('dialog', { name: 'Add someone' }).getByLabel('Password').fill('first long password');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page.getByText('Created guest')).toBeVisible();
 	await page.getByRole('button', { name: 'Options for guest' }).click();
@@ -517,4 +517,15 @@ test('articles, stars and read marks can be imported from FreshRSS', async ({ pa
 	await page.getByRole('main').getByRole('link', { name: 'Starred & unread' }).click();
 	await expect(page.getByRole('article')).toContainText('Hello');
 	await expect(page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: 'News & co' })).toBeVisible();
+});
+
+test('a password that is easy to guess is refused, with a reason', async ({ page }) => {
+	await page.goto('/');
+	await page.getByLabel('Username').fill('marta');
+	await page.getByLabel('Password').fill('Marta-2026-!!');
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page.getByRole('alert')).toContainText('easy to guess');
+	await page.getByLabel('Password').fill('seven quiet lamps');
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page.getByText('Follow your first site')).toBeVisible();
 });

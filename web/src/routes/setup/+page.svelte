@@ -2,6 +2,7 @@
 	import { api } from '#lib/api.ts';
 	import Welcome from '#lib/components/Welcome.svelte';
 	import { session, signIn } from '#lib/session.svelte.ts';
+	import { PASSWORD_HINT, PASSWORD_MIN } from '#lib/text.ts';
 
 	let username = $state('');
 	let password = $state('');
@@ -29,8 +30,8 @@
 		<label class="block"><span class="mb-1 block font-semibold">Username</span>
 			<input class="field" bind:value={username} required maxlength="64" autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
 		<label class="block"><span class="mb-1 block font-semibold">Password</span>
-			<input class="field" type="password" bind:value={password} required minlength="10" maxlength="256" autocomplete="new-password" />
-			<span class="mt-1 block text-sm text-ink-soft">At least 10 characters.</span></label>
+			<input class="field" type="password" bind:value={password} required minlength={PASSWORD_MIN} maxlength="256" autocomplete="new-password" />
+			<span class="mt-1 block text-sm text-ink-soft">{PASSWORD_HINT}</span></label>
 		{#if error}<p role="alert" class="text-danger">{error}</p>{/if}
 		<button class="btn btn-main w-full" disabled={busy}>Create account</button>
 	</form>

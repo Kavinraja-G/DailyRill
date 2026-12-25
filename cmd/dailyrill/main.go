@@ -214,7 +214,7 @@ func createConfiguredAdmin(ctx context.Context, cfg *config.Config, st *store.St
 	if has, err := st.HasUsers(ctx); err != nil || has {
 		return err // the settings only matter for an empty database
 	}
-	if err := auth.ValidatePassword(cfg.AdminPassword); err != nil {
+	if err := auth.ValidatePassword(cfg.AdminPassword, cfg.AdminUsername); err != nil {
 		return fmt.Errorf("DAILYRILL_ADMIN_PASSWORD: %w", err)
 	}
 	hash, err := auth.HashPassword(ctx, cfg.AdminPassword)
@@ -254,7 +254,7 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 		return err
 	}
 	password := strings.TrimRight(line, "\r\n")
-	if err := auth.ValidatePassword(password); err != nil {
+	if err := auth.ValidatePassword(password, u.Username); err != nil {
 		return err
 	}
 	hash, err := auth.HashPassword(ctx, password)

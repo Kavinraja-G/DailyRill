@@ -140,6 +140,8 @@ func TestErrors(t *testing.T) {
 		{"POST", "/articles/mark-read", `{}`, 400, "bad_request"},
 		{"POST", "/users", `{"username":"ROOT","password":"long enough password"}`, 409, "already_exists"},
 		{"POST", "/users", `{"username":"x","password":"short"}`, 400, "bad_request"},
+		{"POST", "/users", `{"username":"somebody","password":"somebody-2026"}`, 400, "bad_request"},
+		{"PATCH", "/users/999", `{"password":"long enough password"}`, 404, "not_found"},
 		{"PATCH", fmt.Sprintf("/users/%d", me.ID), `{"disabled":true}`, 409, "last_admin"},
 		{"DELETE", fmt.Sprintf("/users/%d", me.ID), ``, 409, "last_admin"},
 		{"PATCH", fmt.Sprintf("/users/%d", me.ID), `{"password":"long enough password"}`, 400, "bad_request"},

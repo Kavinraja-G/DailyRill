@@ -830,6 +830,7 @@ export interface operations {
                 "application/json": {
                     /** @description Required if the account already has a password */
                     current_password?: string;
+                    /** @description Passwords that are easy to guess are refused */
                     new_password: string;
                 };
             };
@@ -953,6 +954,7 @@ export interface operations {
             content: {
                 "application/json": {
                     username: string;
+                    /** @description Passwords that are easy to guess are refused */
                     password: string;
                     /** @default false */
                     is_admin?: boolean;
@@ -997,6 +999,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Passwords that are easy to guess are refused */
                     password?: string;
                     is_admin?: boolean;
                     disabled?: boolean;

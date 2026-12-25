@@ -6,6 +6,7 @@
 	import { library } from '#lib/library.svelte.ts';
 	import { session, signIn } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
+	import { PASSWORD_HINT, PASSWORD_MIN } from '#lib/text.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
 	const task = new Task();
@@ -62,8 +63,8 @@
 				{#if me.has_password}
 					<label class="block"><span class="mb-1 block">Current password</span><input class="field" type="password" bind:value={current} required autocomplete="current-password" /></label>
 				{/if}
-				<label class="block"><span class="mb-1 block">New password</span><input class="field" type="password" bind:value={password} required minlength="10" maxlength="256" autocomplete="new-password" />
-					<span class="mt-1 block text-sm text-ink-soft">At least 10 characters.</span></label>
+				<label class="block"><span class="mb-1 block">New password</span><input class="field" type="password" bind:value={password} required minlength={PASSWORD_MIN} maxlength="256" autocomplete="new-password" />
+					<span class="mt-1 block text-sm text-ink-soft">{PASSWORD_HINT}</span></label>
 				<button class="btn btn-main" disabled={task.busy}>{me.has_password ? 'Change password' : 'Set password'}</button>
 			</form>
 		</section>

@@ -7,6 +7,7 @@
 	import Section from './Section.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import { Task } from '#lib/task.svelte.ts';
+	import { PASSWORD_HINT, PASSWORD_MIN } from '#lib/text.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
 	const task = new Task();
@@ -85,8 +86,8 @@
 				<!-- svelte-ignore a11y_autofocus -->
 				<label class="block"><span class="mb-1 block font-semibold">Username</span><input class="field" bind:value={name} required maxlength="64" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
 			{/if}
-			<label class="block"><span class="mb-1 block font-semibold">Password</span><input class="field" type="password" bind:value={password} required minlength="10" maxlength="256" autocomplete="new-password" />
-				<span class="mt-1 block text-sm text-ink-soft">At least 10 characters. Pass it on safely; they can change it under Account.</span></label>
+			<label class="block"><span class="mb-1 block font-semibold">Password</span><input class="field" type="password" bind:value={password} required minlength={PASSWORD_MIN} maxlength="256" autocomplete="new-password" />
+				<span class="mt-1 block text-sm text-ink-soft">{PASSWORD_HINT} Pass it on safely; they can change it under Account.</span></label>
 			{#if !who}
 				<label class="flex items-center gap-3"><input type="checkbox" class="size-5 accent-water" bind:checked={admin} />Admin, who can manage people and backups</label>
 			{/if}

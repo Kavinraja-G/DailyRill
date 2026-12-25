@@ -9,7 +9,7 @@
 | Harmful icons | Only real pictures up to 200 KB are kept, judged by content and not by name. They are shown as images and sent with a policy that blocks scripts | `internal/feed/icon.go`, `internal/api/reader.go` |
 | Huge or endless responses | 10 MB limit after decompression, 20 seconds, 5 redirects. Very long articles are sanitised piece by piece, which needs little memory | `internal/feed/fetch.go` |
 | Harmful files to import | Treated like a feed: sanitised, only web links, limits on size and on how much a file unpacks to. A damaged file is refused before anything changes. FreshRSS databases are opened read-only, and only plain columns of plain tables are read | `internal/userdata`, `internal/store/userdata.go`, `internal/store/freshrss.go` |
-| Password guessing | Argon2id hashes. After 5 failures, a growing wait per address and username, counted over all servers | `internal/auth` |
+| Password guessing | At least 12 characters. Common words, keyboard rows, years, repeated characters and the username hardly count, so `Password2026!` is refused. Argon2id hashes. After 5 failures, a growing wait per address and username, counted over all servers | `internal/auth` |
 | One user reading another's data | Every query filters by user, and every route is tested for it | `internal/store`, `internal/api` |
 | Requests from other websites | Checked by the browser's `Sec-Fetch-Site` and `Origin` headers, plus `SameSite` cookies | `internal/api/server.go` |
 | Stolen database | Session tokens are stored as hashes. Articles are not encrypted | `internal/auth/token.go` |

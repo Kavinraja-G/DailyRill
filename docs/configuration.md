@@ -41,7 +41,7 @@ DAILYRILL_DATABASE_URL=postgres://user:password@host:5432/dailyrill?sslmode=veri
 | Variable | Meaning |
 |---|---|
 | `DAILYRILL_ADMIN_USERNAME` | Creates this admin if there are no accounts yet |
-| `DAILYRILL_ADMIN_PASSWORD` | Its password, at least 10 characters. Or `DAILYRILL_ADMIN_PASSWORD_FILE` with the path of a file |
+| `DAILYRILL_ADMIN_PASSWORD` | Its password, at least 12 characters and not easy to guess. Or `DAILYRILL_ADMIN_PASSWORD_FILE` with the path of a file |
 
 Later changes to these have no effect. Use the web app, or `dailyrill reset-password`.
 

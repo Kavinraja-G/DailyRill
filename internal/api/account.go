@@ -48,8 +48,8 @@ func cleanUsername(name string) (string, error) {
 	return name, nil
 }
 
-func (s *server) hash(r *http.Request, password string) (string, error) {
-	if err := auth.ValidatePassword(password); err != nil {
+func (s *server) hash(r *http.Request, password, username string) (string, error) {
+	if err := auth.ValidatePassword(password, username); err != nil {
 		return "", badRequest(sentence(err.Error()))
 	}
 	return auth.HashPassword(r.Context(), password)
@@ -71,7 +71,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	hash, err := s.hash(r, in.Password)
+	hash, err := s.hash(r, in.Password, name)
 	if err != nil {
 		return err
 	}
@@ -342,7 +342,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u store.
 			return err
 		}
 	}
-	hash, err := s.hash(r, in.New)
+	hash, err := s.hash(r, in.New, u.Username)
 	if err != nil {
 		return err
 	}
@@ -373,7 +373,7 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request, _ store.User
 	if err != nil {
 		return err
 	}
-	hash, err := s.hash(r, in.Password)
+	hash, err := s.hash(r, in.Password, name)
 	if err != nil {
 		return err
 	}
@@ -404,7 +404,11 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request, me store.Use
 		if id == me.ID {
 			return badRequest("Change your own password under your account, where your current one is checked.")
 		}
-		hash, err := s.hash(r, *in.Password)
+		who, err := s.Store.User(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		hash, err := s.hash(r, *in.Password, who.Username)
 		if err != nil {
 			return err
 		}

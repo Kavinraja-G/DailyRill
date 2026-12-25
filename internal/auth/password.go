@@ -26,8 +26,9 @@ const (
 	maxTime    = 10
 	maxThreads = 4
 
-	minPasswordLen = 10
+	minPasswordLen = 12
 	maxPasswordLen = 256
+	minEffort      = 8
 )
 
 // dummyHash is verified for unknown users so they take as long as known ones.
@@ -66,13 +67,18 @@ func VerifyPassword(ctx context.Context, hash, password string) (bool, error) {
 	return match && !unknown, nil
 }
 
-func ValidatePassword(password string) error {
+// ValidatePassword checks a password that someone chooses. There are no rules
+// about capitals, digits or signs, because they mostly lead to "Password1!".
+func ValidatePassword(password, username string) error {
 	n := utf8.RuneCountInString(password)
 	if n < minPasswordLen {
 		return fmt.Errorf("Password must be at least %d characters long.", minPasswordLen)
 	}
 	if n > maxPasswordLen {
 		return fmt.Errorf("Password must be at most %d characters long.", maxPasswordLen)
+	}
+	if effort(password, username) < minEffort {
+		return errors.New("This password is easy to guess. Try a few words that have nothing to do with you or with each other.")
 	}
 	return nil
 }
