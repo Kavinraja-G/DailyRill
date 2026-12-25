@@ -74,19 +74,10 @@
 
 	onMount(() => {
 		library.load().catch(toasts.error);
-		let timer = 0;
-		const stop = api.onNews(() => {
-			// Many feeds finish close together; look once.
-			clearTimeout(timer);
-			timer = window.setTimeout(() => {
-				// The next event brings another chance if this fails.
-				Promise.all([library.load(), stream.checkForNew()]).catch(() => {});
-			}, 400);
+		return api.onNews(() => {
+			// The next event brings another chance if this fails.
+			Promise.all([library.load(), stream.checkForNew()]).catch(() => {});
 		});
-		return () => {
-			stop();
-			clearTimeout(timer);
-		};
 	});
 
 	function link(article?: number) {

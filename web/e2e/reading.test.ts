@@ -297,7 +297,8 @@ test('a hidden tab lets go of its connection and catches up when shown', async (
 	await expect
 		.poll(async () => (await (await page.request.get('/api/v1/feeds')).json()).feeds[0].unread)
 		.toBe(81);
-	await expect(page.getByRole('button', { name: /^Show .* new article/ })).toBeHidden();
+	await page.waitForTimeout(1000); // longer than the page waits before it looks
+	await expect(page.getByRole('button', { name: /^Show .* new article/ })).toBeHidden({ timeout: 1 });
 	// The counts may be reloaded meanwhile, as Settings do. The new article must still be noticed.
 	await page.getByRole('link', { name: 'Settings' }).click();
 	await page.getByRole('dialog').getByRole('link', { name: 'Feeds' }).click();

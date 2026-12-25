@@ -125,7 +125,8 @@ export const api = {
 
 	/**
 	 * Calls back whenever there may be something new: after a feed was refreshed,
-	 * and after every (re)connect, because events in between were missed.
+	 * and after every (re)connect, because events in between were missed. Many
+	 * feeds finish close together, so it waits a moment and calls back once.
 	 *
 	 * Hidden tabs let go of their connection: browsers allow about six per server,
 	 * so a few forgotten tabs would otherwise block all others. Browsers reconnect
@@ -135,16 +136,22 @@ export const api = {
 	onNews(fn: () => void): () => void {
 		let source: EventSource | undefined;
 		let retry = 0;
+		let soon = 0;
+		const news = () => {
+			clearTimeout(soon);
+			soon = window.setTimeout(fn, 400);
+		};
 		const connect = () => {
 			const s = (source = new EventSource(base() + '/events', { withCredentials: true }));
-			s.addEventListener('open', fn);
-			s.addEventListener('feed.updated', fn);
+			s.addEventListener('open', news);
+			s.addEventListener('feed.updated', news);
 			s.addEventListener('error', () => {
 				if (s.readyState === EventSource.CLOSED && s === source) retry = window.setTimeout(connect, 10_000);
 			});
 		};
 		const disconnect = () => {
 			clearTimeout(retry);
+			clearTimeout(soon); // connecting again brings the next one
 			source?.close();
 			source = undefined;
 		};
