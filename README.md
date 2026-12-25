@@ -1,18 +1,44 @@
 # DailyRill
 
-A fast, self-hosted feed reader. One small program, one data folder, and your own calm stream of things to read.
+A fast, self-hosted feed reader. One small program, one data folder, and your own calm stream of things to read, for one person or several.
 
 ![The article list and reader](docs/images/reader.png)
 
-- **Simple to run.** A single binary or container with SQLite inside. No other services. Postgres is supported if you prefer it.
-- **Made for reading.** List and grid views, dark and light themes with your choice of accent color, adjustable article text, keyboard shortcuts, and full-text search.
-- **Easy to move to.** Follows RSS, Atom and JSON feeds, finds the feed of a website for you, and imports and exports OPML with nested folders. From FreshRSS, it [brings along](docs/operations.md#moving-from-freshrss) your articles, stars and read marks too.
-- **Your data is yours.** Export everything as one file in a [simple, documented format](docs/export-format.md), and import it into any other DailyRill.
-- **Careful with your data.** Crash-safe writes and a checked backup every day.
-- **For one person or several.** Log in with a password, a passkey or single sign-on (OIDC), and add two-factor login if you like. Everyone has their own feeds.
-
 > [!NOTE]
 > DailyRill is young. Until version 1.0, an update may need something from you, so look at the [changelog](CHANGELOG.md) first.
+
+## Features
+
+<table>
+<tr>
+<td><b>Reading</b></td>
+<td>List and grid views, dark and light themes, your own accent color, and article text the way you like it. Full-text search, stars and keyboard shortcuts. Can be installed on your phone like an app.</td>
+</tr>
+<tr>
+<td><b>Feeds</b></td>
+<td>RSS, Atom and JSON feeds and YouTube channels, sorted into nested folders. Paste the address of a website, and DailyRill finds its feed. Scripts and tracking pixels are removed from articles.</td>
+</tr>
+<tr>
+<td><b>Your&nbsp;data</b></td>
+<td>Move in <a href="docs/operations.md#moving-from-freshrss">from FreshRSS</a> with articles, stars and read marks, or from any reader with your list of feeds (OPML). Move out with everything, in a <a href="docs/export-format.md">simple, documented format</a>. With SQLite, there is a checked backup every day.</td>
+</tr>
+<tr>
+<td><b>Privacy</b></td>
+<td>DailyRill tells nobody what you read. Pictures in articles load from the original websites.</td>
+</tr>
+<tr>
+<td><b>Accounts</b></td>
+<td>One server for several people, each with their own feeds. Log in with a password, a passkey or single sign-on (OIDC). Two-factor login for everyone who wants it.</td>
+</tr>
+<tr>
+<td><b>Running&nbsp;it</b></td>
+<td>One program for Linux, macOS and Windows, or a small container. SQLite is inside, and Postgres works too. Files for Docker Compose and <a href="docs/kubernetes.md">Kubernetes</a>, and an <a href="api/openapi.yaml">HTTP API</a> for your own tools.</td>
+</tr>
+</table>
+
+![The grid view](docs/images/grid.png)
+
+**Not there yet:** playing podcasts, reading articles offline, apps that use the Google Reader API, and languages other than English.
 
 ## Run it
 
