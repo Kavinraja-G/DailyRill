@@ -1,0 +1,68 @@
+name: Something does not work
+description: An error, a crash, or DailyRill does something you did not expect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. If the problem is with one particular feed, please use **A feed does not work** instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: And what did you expect instead? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom of Settings, or from `dailyrill version`.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker or Podman
+        - Kubernetes
+        - The program itself
+        - Built from source
+        - Another way
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - SQLite (the default)
+        - Postgres
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and browser
+      description: Of the server, and of the device where you see the problem.
+      placeholder: Raspberry Pi 4 with Debian 13; Firefox on Android
+  - type: textarea
+    id: logs
+    attributes:
+      label: What does the log say?
+      description: |
+        With Docker Compose: `docker compose logs dailyrill`.
+        **Remove passwords and private feed addresses first.** Everyone can read this.
+      render: text

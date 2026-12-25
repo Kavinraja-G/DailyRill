@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="color-scheme" content="dark light" />
+		<meta name="theme-color" content="#101114" />
+		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="%sveltekit.assets%/icon-192.png" />
+		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
+		<title>DailyRill</title>
+		<script>
+			// Runs before the first paint, so the wrong colors never flash.
+			(function () {
+				var t = 'dark';
+				try {
+					t = localStorage.getItem('dailyrill.theme') || t;
+					var accent = (localStorage.getItem('dailyrill.accent') || '').split(' ');
+					if (accent.length === 3) {
+						document.documentElement.style.setProperty('--accent-light', accent[1]);
+						document.documentElement.style.setProperty('--accent-dark', accent[2]);
+					}
+				} catch (e) {}
+				if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+				document.documentElement.dataset.theme = t;
+				if (t === 'light') document.querySelector('meta[name=theme-color]').content = '#eeeff2';
+			})();
+		</script>
+		<script>
+			// During an update, this page and its scripts may come from two versions of
+			// the server, and some files are then missing. Try again a few times.
+			(function () {
+				var key = 'dailyrill.reloads';
+				function again(e) {
+					var reason = e.reason && String(e.reason.message);
+					if (e.type === 'unhandledrejection' && !/import|module/i.test(reason)) return;
+					try {
+						var n = Number(sessionStorage.getItem(key));
+						if (n >= 5) return;
+						setTimeout(function () {
+							// Without a connection, a reload would only lose the page.
+							fetch('/livez', { cache: 'no-store' })
+								.then(function (res) {
+									if (!res.ok) return;
+									sessionStorage.setItem(key, n + 1);
+									location.reload();
+								})
+								.catch(function () {});
+						}, 1000 * (n + 1));
+					} catch (e) {}
+				}
+				addEventListener('unhandledrejection', again);
+				addEventListener('vite:preloadError', again);
+				setTimeout(function () {
+					try {
+						sessionStorage.removeItem(key);
+					} catch (e) {}
+				}, 30000);
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body>
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

@@ -1,0 +1,21 @@
+name: Ask a question
+description: You are not sure how something works or how to set it up
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried or read already?
+      description: If the documentation did not help, tell us where you looked. Then we can improve it.
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup, if it matters
+      description: Version, how you run DailyRill, and your settings. **Remove passwords first.** Everyone can read this.
+      render: text

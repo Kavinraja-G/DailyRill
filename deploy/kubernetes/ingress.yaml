@@ -1,0 +1,22 @@
+# An example. Change the host and the class, then enable it in the
+# kustomization.yaml of the variant you use.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dailyrill
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: reader.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dailyrill
+                port:
+                  name: http
+  tls:
+    - hosts: [reader.example.com]
+      secretName: dailyrill-tls

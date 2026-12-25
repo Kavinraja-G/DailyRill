@@ -1,0 +1,15 @@
+# Only what the Dockerfile copies.
+*
+!go.mod
+!go.sum
+!api
+!cmd
+!internal
+!web
+web/node_modules
+web/.svelte-kit
+web/dist/*
+!web/dist/.gitkeep
+web/test-results
+web/playwright-report
+**/.env

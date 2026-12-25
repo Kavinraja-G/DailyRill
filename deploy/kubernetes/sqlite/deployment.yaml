@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dailyrill
+spec:
+  replicas: 1 # never more: SQLite belongs to one server
+  strategy:
+    type: Recreate # the old one must let go of the data before the new one starts
+  template:
+    spec:
+      containers:
+        - name: dailyrill
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: dailyrill

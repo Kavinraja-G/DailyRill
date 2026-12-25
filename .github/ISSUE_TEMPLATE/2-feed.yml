@@ -1,0 +1,53 @@
+name: A feed does not work
+description: A site cannot be followed, articles are missing or repeated, or they look wrong
+labels: [bug]
+body:
+  - type: input
+    id: address
+    attributes:
+      label: Address of the feed or website
+      description: |
+        **Is it a private feed?** Its address may contain your access key. Leave the key out, and say so below.
+      placeholder: https://example.com/feed.xml
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      multiple: true
+      options:
+        - It cannot be followed, or no feed is found
+        - It stopped loading
+        - Articles are missing
+        - Articles come back or appear twice
+        - Text or pictures look wrong
+        - Title, author or date are wrong
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: |
+        Which article, what you see, and what you expected. Screenshots help.
+        If DailyRill shows a message, please copy it. Feeds that cannot be loaded are listed under Settings > Feeds.
+    validations:
+      required: true
+  - type: dropdown
+    id: elsewhere
+    attributes:
+      label: Does the feed work in another reader?
+      options:
+        - I have not tried
+        - "Yes"
+        - No, it is broken there too
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom of Settings, or from `dailyrill version`.
+      placeholder: 0.1.0
+    validations:
+      required: true

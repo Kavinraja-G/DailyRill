@@ -1,0 +1,28 @@
+name: Suggest something
+description: A new feature, or a better way to do something
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: The situation you are in, not the solution yet. There may be more than one way to help.
+      placeholder: When I …, I would like to …, because …
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: In DailyRill, in another program, or not at all.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Do you have a solution in mind?
+      description: Sketches and examples from other programs are welcome.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to help?
+      options:
+        - label: I could work on this, or try it out before it is released
