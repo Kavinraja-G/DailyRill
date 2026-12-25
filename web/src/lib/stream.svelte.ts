@@ -21,7 +21,6 @@ class Stream {
 	#request?: AbortController;
 	/** Articles changed while a page is loading. The page may still show their old state. */
 	#changed = new Map<number, Article>();
-	#saving = new Set<Promise<unknown>>();
 
 	get more() {
 		return this.#next !== null;
@@ -64,7 +63,7 @@ class Stream {
 		this.#changed.clear();
 		this.failed = '';
 		try {
-			await Promise.allSettled(this.#saving); // or the list would not know of them
+			await Promise.allSettled(library.saving); // or the list would not know of them
 			const page = await api.articles(
 				{ ...this.#filter, limit: PAGE, cursor: fresh ? undefined : (this.#next ?? undefined) },
 				request.signal
@@ -91,11 +90,11 @@ class Stream {
 
 	async #save(article: Article, changes: { read?: boolean; starred?: boolean }) {
 		const saving = api.updateArticle(article.id, changes);
-		this.#saving.add(saving);
+		library.saving.add(saving);
 		try {
 			await saving;
 		} finally {
-			this.#saving.delete(saving);
+			library.saving.delete(saving);
 		}
 	}
 

@@ -543,3 +543,50 @@ test('mark all read says so when there is nothing to mark', async ({ page, site 
 	await button.click();
 	await expect(nothing).toBeVisible();
 });
+
+test('unread counts that arrive late do not replace newer ones', async ({ page, site }) => {
+	await setUp(page);
+	await follow(page, site.url);
+	const count = page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: /Village News/ });
+	await expect(count).toContainText('80');
+
+	/** Holds the next answer back after the server has written it. */
+	async function holdNext() {
+		let written = () => {};
+		let release = () => {};
+		const ready = new Promise<void>((ok) => (written = ok));
+		const late = new Promise<void>((ok) => (release = ok));
+		await page.route(
+			'**/api/v1/feeds',
+			async (route) => {
+				const answer = await route.fetch();
+				written();
+				await late;
+				await route.fulfill({ response: answer });
+			},
+			{ times: 1 }
+		);
+		const arrived = page.waitForResponse('**/api/v1/feeds');
+		return { ready, arrive: async () => (release(), (await arrived).finished()) };
+	}
+
+	let old = await holdNext();
+	await page.request.post('/api/v1/feeds', { data: { url: site.url + '/river.xml' } }); // makes the page look
+	await old.ready;
+	await page.getByRole('main').getByRole('link', { name: story(1) }).click();
+	await expect(count).toContainText('79');
+	await old.arrive();
+	await expect(page.getByRole('link', { name: /River Watch/ })).toBeVisible(); // and what is new still shows up
+	await expect(count).toContainText('79');
+
+	await page.getByRole('link', { name: 'Settings' }).click();
+	old = await holdNext();
+	await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Feeds' }).click(); // looks as well
+	await old.ready;
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Mark all read' }).click();
+	await expect(count).not.toContainText('79');
+	await old.arrive();
+	await page.waitForTimeout(300);
+	await expect(count).not.toContainText('79');
+});
