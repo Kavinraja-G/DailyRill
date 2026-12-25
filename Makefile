@@ -10,6 +10,9 @@ SHA256 := $(shell command -v sha256sum >/dev/null && echo sha256sum || echo shas
 WEB ?= 1
 WEB_DEPS := $(if $(filter 0,$(WEB)),,web/node_modules)
 BENCH_FLAGS ?=
+# The race detector leaves out SQLite, a huge package translated from C. Watching
+# that too takes more than twice as long and says nothing about our own code.
+RACE := -race -gcflags=modernc.org/sqlite/lib=-race=false
 
 .DEFAULT_GOAL := build
 .PHONY: build web bin run dev test test-postgres test-kubernetes check e2e bench release release-notes docker clean help
@@ -37,7 +40,7 @@ dev: ## How to work on the server and web app together
 	@echo "Terminal 2:  cd web && npm ci && npm run dev  (web app with live reload)"
 
 test: $(WEB_DEPS) ## Go tests with the race detector, then web tests
-	CGO_ENABLED=1 go test -race $(PKGS)
+	CGO_ENABLED=1 go test $(RACE) $(PKGS)
 ifneq ($(WEB),0)
 	cd web && npm run test
 endif

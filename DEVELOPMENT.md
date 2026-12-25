@@ -34,7 +34,7 @@ Open <http://localhost:8080> and create an account. The data is in a temporary f
 | Command | What it does |
 |---|---|
 | `make` | Builds everything into `bin/dailyrill` |
-| `make test` | Go tests with the race detector, then web unit tests |
+| `make test` | Go tests with the race detector, which leaves out SQLite's own code, then web unit tests |
 | `make test-postgres` | The database and API tests again, on Postgres. Needs Docker |
 | `make test-kubernetes` | The manifests on a throwaway cluster. Needs Docker, kubectl and [kind](https://kind.sigs.k8s.io) |
 | `make check` | Formatting, `go vet`, and web type checks |
@@ -79,6 +79,8 @@ Until version 0.1.0 is out, edit `0001_init.sql` and start with a fresh data fol
 | Whole app | `web/e2e` | Each test starts its own server and its own site to follow |
 
 Tests that use a database run on SQLite, or on Postgres if `DAILYRILL_TEST_POSTGRES` is set. If you change a query, run both. Write `?` for values and stay within what both databases understand; `internal/store/db.go` explains the rest.
+
+GitHub runs the Go, Postgres and browser tests for every push. The Kubernetes test and the build for all platforms take long, so they run only for pull requests, on `main` and for releases. If you change something there, run `make test-kubernetes` or `make release` yourself.
 
 ## Releasing
 
