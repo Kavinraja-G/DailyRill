@@ -31,6 +31,16 @@ var ErrBadSettings = errors.New("these settings are not valid")
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
+// with returns the settings after the changes in a JSON object.
+func (s Settings) with(changes []byte) (Settings, error) {
+	dec := json.NewDecoder(bytes.NewReader(changes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
+		return s, fmt.Errorf("%w: %v", ErrBadSettings, err)
+	}
+	return s, s.check()
+}
+
 func (s Settings) check() error {
 	for _, c := range []struct {
 		ok   bool
@@ -75,12 +85,7 @@ func (s *Store) UpdateSettings(ctx context.Context, userID int64, changes []byte
 		if out, err = parseSettings(stored); err != nil {
 			return err
 		}
-		dec := json.NewDecoder(bytes.NewReader(changes))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&out); err != nil {
-			return fmt.Errorf("%w: %v", ErrBadSettings, err)
-		}
-		if err := out.check(); err != nil {
+		if out, err = out.with(changes); err != nil {
 			return err
 		}
 		// Merged as they are, so that settings from a newer version survive.

@@ -113,6 +113,15 @@ func (d *database) idList() string {
 	return "SELECT value FROM json_each(?)"
 }
 
+// jsonRows makes the objects of a JSON list, given as its one value, into rows
+// "v" with the column "value".
+func (t *txn) jsonRows() string {
+	if t.pg {
+		return "json_array_elements(CAST(? AS JSON)) AS v(value)"
+	}
+	return "json_each(?) AS v"
+}
+
 // textList is the same for a list of strings.
 func (d *database) textList() string {
 	if d.pg {

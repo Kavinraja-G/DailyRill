@@ -10,6 +10,7 @@
 	import EditItem, { type Editing } from '#lib/components/EditItem.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Reader from '#lib/components/Reader.svelte';
+	import ImportButton from '#lib/components/ImportButton.svelte';
 	import Modal from '#lib/components/Modal.svelte';
 	import Segments from '#lib/components/Segments.svelte';
 	import Shortcuts from '#lib/components/Shortcuts.svelte';
@@ -282,10 +283,10 @@
 						<p class="mt-2 text-ink-soft">Star an article to keep it here.</p>
 					{:else if library.loaded && !library.feeds.length}
 						<p class="text-2xl font-bold">Follow your first site</p>
-						<p class="mt-2 text-ink-soft">Paste the address of a blog, news site or YouTube channel. Moving from another reader? Import the OPML file it exports.</p>
+						<p class="mt-2 text-ink-soft">Paste the address of a blog, news site or YouTube channel. Moving from another reader or server? Import the file it exports.</p>
 						<div class="mt-6 flex flex-wrap gap-2">
 							<button class="btn btn-main" onclick={() => (dialog = 'add')}>Follow a site</button>
-							<label class="btn cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-water">Import OPML<input type="file" accept=".opml,.xml,text/xml" class="sr-only" onchange={(e) => library.importFrom(e.currentTarget).catch(toasts.error)} /></label>
+							<ImportButton onstart={() => goto('/?settings=import-export')} />
 						</div>
 					{:else if unreadOnly}
 						<p class="text-xl font-bold">You've read everything here.</p>

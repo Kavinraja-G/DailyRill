@@ -147,6 +147,7 @@ func TestErrors(t *testing.T) {
 		{"PUT", "/me/password", `{"current_password":"wrong","new_password":"another long one"}`, 403, "wrong_password"},
 		{"PATCH", "/me/settings", `{"theme":"pink"}`, 400, "bad_settings"},
 		{"PATCH", "/me/settings", `{`, 400, "bad_request"},
+		{"POST", "/me/data", `hello`, 400, "bad_file"},
 		{"GET", "/changes?cursor=0.0.1", "", 410, "cursor_expired"},
 		{"POST", "/opml", `<html/>`, 400, "bad_request"},
 		{"POST", "/opml", `<opml><body>` + strings.Repeat(" ", maxOPML) + `</body></opml>`, 413, "too_large"},

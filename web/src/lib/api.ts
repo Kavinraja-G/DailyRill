@@ -14,6 +14,7 @@ export type Feed = S['Feed'];
 export type Article = S['Article'];
 export type ArticleDetail = S['ArticleDetail'];
 export type Backups = S['Backups'];
+export type Imported = S['Imported'];
 
 export class ApiError extends Error {
 	constructor(
@@ -66,6 +67,55 @@ export const api = {
 		ok(client.PUT('/me/password', { body: { new_password, current_password } })),
 
 	saveSettings: (changes: Partial<Settings>) => ok(client.PATCH('/me/settings', { body: changes })),
+
+	/** For a link: browsers save an export of any size without keeping it in memory. */
+	exportURL: () => base() + '/me/data',
+
+	/** Imports a DailyRill export and reports how far it is. */
+	importData: (file: Blob, onprogress: (step: 'uploading' | 'importing', percent: number) => void) =>
+		new Promise<Imported>((done, fail) => {
+			if (file.size > 2 ** 31)
+				return fail(new ApiError('too_large', 'The file is larger than 2 GB. Whoever runs this server can import it with “dailyrill import”.'));
+			const xhr = new XMLHttpRequest(); // fetch cannot say how much was sent
+			let seen = 0;
+			const read = () => {
+				const end = xhr.responseText.lastIndexOf('\n') + 1;
+				const lines = xhr.responseText.slice(seen, end).split('\n').filter(Boolean);
+				seen = end;
+				for (const line of lines) {
+					const step: { percent?: number; done?: Imported; error?: unknown } = JSON.parse(line);
+					if (step.percent !== undefined) onprogress('importing', step.percent);
+					else if (step.done) done(step.done);
+					else fail(toError(step, xhr.status));
+				}
+			};
+			const lost = () =>
+				fail(new ApiError('unreachable', 'The connection was lost. Import the same file again: it goes on where it stopped.'));
+			xhr.open('POST', base() + '/me/data');
+			xhr.withCredentials = true;
+			xhr.setRequestHeader('Content-Type', 'application/zip');
+			xhr.upload.onprogress = (e) => onprogress('uploading', e.total && Math.floor((100 * e.loaded) / e.total));
+			xhr.onprogress = () => xhr.status === 200 && read();
+			xhr.onerror = lost;
+			xhr.onload = () => {
+				if (xhr.status === 200) {
+					read();
+					return lost(); // does nothing after done or fail
+				}
+				let body: unknown;
+				try {
+					body = JSON.parse(xhr.responseText);
+				} catch {
+					// a proxy's own page
+				}
+				fail(
+					xhr.status === 413 && !body
+						? new ApiError('too_large', 'A proxy in front of this server refuses files of this size. Its limit has to be raised.', 413)
+						: toError(body, xhr.status)
+				);
+			};
+			xhr.send(file);
+		}),
 
 	users: async () => (await ok(client.GET('/users'))).users,
 	createUser: (username: string, password: string, is_admin: boolean) =>

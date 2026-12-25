@@ -38,6 +38,8 @@ erDiagram
 
 **`removed_articles` remembers what was removed.** Feeds often keep listing an article for a long time, and without this it would come back as new. An entry goes once the feed has not listed the article for 90 days. The table also tells syncing clients what is gone. A client that was away for more than 60 days has to start over, because entries may be missing by then.
 
+**Imports write in batches.** `internal/store/userdata.go` hands the database up to 500 articles as one JSON value instead of sending statements one by one, which matters when Postgres is on another machine. Each batch is one short write, so other people hardly notice. An article that the cleanup had removed gets its old id back, because syncing clients may still know it by that.
+
 **`users.settings` is a JSON object** with only what the user changed. `internal/store/settings.go` holds the defaults and checks every change.
 
 ## Indexes

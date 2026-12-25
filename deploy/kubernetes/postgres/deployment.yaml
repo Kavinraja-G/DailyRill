@@ -25,3 +25,10 @@ spec:
                 secretKeyRef:
                   name: dailyrill
                   key: database-url
+          volumeMounts:
+            - name: imports
+              mountPath: /data
+      volumes:
+        - name: imports # only while someone imports a file
+          emptyDir:
+            sizeLimit: 5Gi

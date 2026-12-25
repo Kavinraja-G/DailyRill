@@ -42,11 +42,19 @@ var policy = func() *bluemonday.Policy {
 
 var pixelStyle = regexp.MustCompile(`(?i)(?:^|;)\s*(width|height)\s*:\s*[01](?:px)?\s*(?:!important\s*)?(?:;|$)`)
 
+// maxTree is the most HTML that is turned into a tree, which takes about a
+// hundred times its size in memory. Hardly any article is longer. Those that are
+// only get the policy, which works piece by piece and drops relative links.
+const maxTree = 500_000
+
 // sanitise makes URLs absolute, drops tracking pixels and applies the policy.
 // It also returns the first remaining image.
 func sanitise(src string, base *url.URL) (clean, firstImage string) {
 	if strings.TrimSpace(src) == "" {
 		return "", ""
+	}
+	if len(src) > maxTree {
+		return strings.TrimSpace(policy.Sanitize(src)), ""
 	}
 	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
 	nodes, err := html.ParseFragment(strings.NewReader(src), body)
@@ -187,3 +195,34 @@ func extractText(s string, keepUnknown bool) string {
 		}
 	}
 }
+
+// Clean makes an article that did not come from a feed as safe as one that did.
+// It returns false if that is not possible.
+func (it *Item) Clean() (ok bool) {
+	defer func() {
+		if recover() != nil { // as in parse: this handles whatever people send
+			ok = false
+		}
+	}()
+	it.GUID = strings.TrimSpace(it.GUID)
+	it.URL = resolve(&url.URL{}, it.URL)
+	base, err := url.Parse(it.URL)
+	if err != nil {
+		return false
+	}
+	it.HTML, _ = sanitise(it.HTML, base)
+	it.Text = textOf(it.HTML)
+	it.ImageURL = resolve(&url.URL{}, it.ImageURL)
+	oneLine := func(s string) string { return truncate(strings.Join(strings.Fields(s), " "), maxTitleRunes) }
+	it.Author = oneLine(it.Author)
+	if it.Title = oneLine(it.Title); it.Title == "" {
+		it.Title = truncate(it.Text, 80)
+	}
+	if it.Title == "" {
+		it.Title = truncate(it.URL, maxTitleRunes)
+	}
+	return it.GUID != ""
+}
+
+// CleanLink returns an absolute web address, or "" for anything else.
+func CleanLink(s string) string { return resolve(&url.URL{}, s) }

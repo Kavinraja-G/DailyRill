@@ -5,12 +5,14 @@
 	import Appearance from './Appearance.svelte';
 	import Backups from './Backups.svelte';
 	import Feeds from './Feeds.svelte';
+	import ImportExport from './ImportExport.svelte';
 	import People from './People.svelte';
 	import Shortcuts from './Shortcuts.svelte';
 
 	const all: { id: string; label: string; icon: IconName; view: Component; admin?: boolean }[] = [
 		{ id: 'appearance', label: 'Appearance', icon: 'look', view: Appearance },
 		{ id: 'feeds', label: 'Feeds', icon: 'feeds', view: Feeds },
+		{ id: 'import-export', label: 'Import & export', icon: 'transfer', view: ImportExport },
 		{ id: 'account', label: 'Account', icon: 'person', view: Account },
 		{ id: 'people', label: 'People', icon: 'people', view: People, admin: true },
 		{ id: 'backups', label: 'Backups', icon: 'backup', view: Backups, admin: true },

@@ -102,6 +102,28 @@ paths:
       responses:
         "200": { description: All settings, content: { application/json: { schema: { $ref: "#/components/schemas/Settings" } } } }
         default: { $ref: "#/components/responses/Error" }
+  /me/data:
+    get:
+      operationId: exportData
+      summary: Export everything you have here as one file; docs/export-format.md describes it
+      responses:
+        "200": { description: A zip file, content: { application/zip: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: importData
+      summary: Import such a file (up to 2 GB), adding to what you have
+      description: >-
+        Nothing is removed, and importing a file twice changes nothing. A file that cannot be used gives a normal
+        error. After that, the answer is one JSON object per line: first some with percent, then one with done or
+        error. If the connection ends before that, send the same file again; it goes on where it stopped.
+      requestBody:
+        required: true
+        content: { application/zip: { schema: { type: string, format: binary } } }
+      responses:
+        "200": { description: Progress, content: { application/x-ndjson: { schema: { $ref: "#/components/schemas/ImportProgress" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /users:
     get:
       operationId: listUsers
@@ -505,6 +527,20 @@ components:
       type: object
       additionalProperties: false
       properties: *settings
+    ImportProgress:
+      description: One of these per line
+      oneOf:
+        - { type: object, required: [percent], properties: { percent: { type: integer } } }
+        - { type: object, required: [done], properties: { done: { $ref: "#/components/schemas/Imported" } } }
+        - { $ref: "#/components/schemas/Error" }
+    Imported:
+      type: object
+      required: [feeds_added, articles_added, articles_updated, skipped]
+      properties:
+        feeds_added: { type: integer }
+        articles_added: { type: integer }
+        articles_updated: { type: integer, description: Were here already and are now also read or starred }
+        skipped: { type: integer, description: Entries that could not be used }
     Folder:
       type: object
       required: [id, parent_id, name]

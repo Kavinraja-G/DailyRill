@@ -20,6 +20,7 @@ import (
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/scheduler"
 	"github.com/Kavinraja-G/DailyRill/internal/store"
+	"github.com/Kavinraja-G/DailyRill/internal/userdata"
 )
 
 type Deps struct {
@@ -42,7 +43,9 @@ type server struct {
 	// oidcStarts is the same for logins through a provider. They are apart, so
 	// that a provider that does not answer cannot hold up password logins.
 	oidcStarts chan struct{}
-	routes     []string
+	// imports limits how many large files are worked on at once.
+	imports chan struct{}
+	routes  []string
 }
 
 type (
@@ -56,7 +59,7 @@ func New(d Deps) http.Handler {
 }
 
 func build(d Deps) (http.Handler, *server) {
-	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4)}
+	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4), imports: make(chan struct{}, 2)}
 	mux := http.NewServeMux()
 	public := func(route string, h publicHandler) {
 		s.routes = append(s.routes, route)
@@ -94,6 +97,8 @@ func build(d Deps) (http.Handler, *server) {
 	user("GET /me", s.me)
 	user("PUT /me/password", s.changePassword)
 	user("PATCH /me/settings", s.updateSettings)
+	user("GET /me/data", s.exportData)
+	user("POST /me/data", s.importData)
 
 	admin("GET /users", s.listUsers)
 	admin("POST /users", s.createUser)
@@ -184,6 +189,10 @@ type apiError struct {
 
 func (e *apiError) Error() string { return e.message }
 
+func (e *apiError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]string{"code": e.code, "message": e.message})
+}
+
 func badRequest(msg string) error { return &apiError{http.StatusBadRequest, "bad_request", msg} }
 
 var (
@@ -192,7 +201,13 @@ var (
 )
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	var e *apiError
+	if e := s.explain(r, err); e != nil {
+		writeJSON(w, e.status, map[string]any{"error": e})
+	}
+}
+
+// explain turns an error into one for the client, or nil if the client left.
+func (s *server) explain(r *http.Request, err error) (e *apiError) {
 	var fetchErr *scheduler.FetchError
 	switch {
 	case errors.As(err, &e):
@@ -208,17 +223,19 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		e = &apiError{http.StatusBadRequest, "bad_cursor", "The cursor is not valid."}
 	case errors.Is(err, store.ErrOldCursor):
 		e = &apiError{http.StatusGone, "cursor_expired", "The cursor is too old. Start again without one."}
+	case errors.Is(err, userdata.ErrNotData), errors.Is(err, userdata.ErrNewer), errors.Is(err, userdata.ErrDamaged), errors.Is(err, userdata.ErrTooMany):
+		e = &apiError{http.StatusBadRequest, "bad_file", sentence(err.Error())}
 	case errors.Is(err, store.ErrBadSettings):
 		e = &apiError{http.StatusBadRequest, "bad_settings", sentence(err.Error())}
 	case errors.As(err, &fetchErr):
 		e = &apiError{http.StatusUnprocessableEntity, "feed_unavailable", sentence(err.Error())}
 	case r.Context().Err() != nil:
-		return // the client left
+		return nil
 	default:
 		s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		e = &apiError{http.StatusInternalServerError, "internal", "Something went wrong on the server. Its log has the details."}
 	}
-	writeJSON(w, e.status, map[string]any{"error": map[string]string{"code": e.code, "message": e.message}})
+	return e
 }
 
 func sentence(s string) string {

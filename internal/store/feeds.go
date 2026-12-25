@@ -57,6 +57,16 @@ func insertFolder(ctx context.Context, tx *txn, userID int64, name string, paren
 		"INSERT INTO folders (user_id, parent_id, name) VALUES (?, ?, ?) RETURNING id, parent_id, name", userID, parentID, name))
 }
 
+// folderNamed finds a folder, or makes it.
+func folderNamed(ctx context.Context, tx *txn, userID int64, name string, parentID *int64) (Folder, error) {
+	f, err := scanFolder(tx.QueryRowContext(ctx,
+		"SELECT id, parent_id, name FROM folders WHERE user_id = ? AND parent_id IS NOT DISTINCT FROM ? AND name = ? ORDER BY id LIMIT 1", userID, parentID, name))
+	if errors.Is(err, ErrNotFound) {
+		return insertFolder(ctx, tx, userID, name, parentID)
+	}
+	return f, err
+}
+
 func (s *Store) CreateFolder(ctx context.Context, userID int64, name string, parentID *int64) (f Folder, err error) {
 	err = s.write(ctx, func(tx *txn) error {
 		if err := ownFolder(ctx, tx, userID, parentID); err != nil {
@@ -258,11 +268,7 @@ func (s *Store) ImportOutlines(ctx context.Context, userID int64, outlines []opm
 				if o.Title == "" {
 					o.Title = "Untitled"
 				}
-				folder, err := scanFolder(tx.QueryRowContext(ctx,
-					"SELECT id, parent_id, name FROM folders WHERE user_id = ? AND parent_id IS NOT DISTINCT FROM ? AND name = ?", userID, parent, o.Title))
-				if errors.Is(err, ErrNotFound) {
-					folder, err = insertFolder(ctx, tx, userID, o.Title, parent)
-				}
+				folder, err := folderNamed(ctx, tx, userID, o.Title, parent)
 				if err != nil {
 					return err
 				}

@@ -27,7 +27,8 @@ COPY --from=build /out/dailyrill /usr/local/bin/dailyrill
 # A new named volume takes over this folder's owner.
 COPY --from=build --chown=65532:65532 /out/data /data
 # SQLite writes temporary files; keeping them in /data works with a read-only root.
-ENV DAILYRILL_DATA_DIR=/data SQLITE_TMPDIR=/data
+# The rest of the file system may be read-only.
+ENV DAILYRILL_DATA_DIR=/data SQLITE_TMPDIR=/data TMPDIR=/data
 WORKDIR /data
 USER 65532:65532
 VOLUME /data

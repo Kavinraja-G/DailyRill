@@ -1,6 +1,4 @@
 import { api, type Feed, type Folder } from './api';
-import { plural } from './text';
-import { toasts } from './toast.svelte';
 import { buildTree } from './tree';
 
 /** The user's folders and feeds with their unread counts. */
@@ -19,16 +17,6 @@ class Library {
 		this.folders = folders;
 		this.feeds = feeds;
 		this.loaded = true;
-	}
-
-	/** Imports the OPML file chosen in a file input and says what happened. */
-	async importFrom(input: HTMLInputElement) {
-		const file = input.files?.[0];
-		if (!file) return;
-		input.value = ''; // so that the same file can be chosen again
-		const { added, skipped } = await api.importOPML(file);
-		toasts.show(`Added ${plural(added, 'feed')}` + (skipped ? `, skipped ${skipped} that you already follow or that cannot be loaded` : ''));
-		await this.load();
 	}
 
 	/** Adjusts a count at once; the next load brings the server's number. */

@@ -7,7 +7,8 @@
 | Harmful HTML in articles | Sanitised with an allowlist before it is stored. A Content Security Policy blocks scripts even if something slips through | `internal/feed/sanitise.go`, `internal/api/web.go` |
 | Feeds that point at your private network | The address is checked at the moment of connecting, so redirects and DNS tricks are covered. Allow networks you need with `DAILYRILL_ALLOW_PRIVATE_NETWORKS` | `internal/feed/guard.go` |
 | Harmful icons | Only real pictures up to 200 KB are kept, judged by content and not by name. They are shown as images and sent with a policy that blocks scripts | `internal/feed/icon.go`, `internal/api/reader.go` |
-| Huge or endless responses | 10 MB limit after decompression, 20 seconds, 5 redirects | `internal/feed/fetch.go` |
+| Huge or endless responses | 10 MB limit after decompression, 20 seconds, 5 redirects. Very long articles are sanitised piece by piece, which needs little memory | `internal/feed/fetch.go` |
+| Harmful files to import | Treated like a feed: sanitised, only web links, limits on size and on how much a file unpacks to. A damaged file is refused before anything changes | `internal/userdata`, `internal/store/userdata.go` |
 | Password guessing | Argon2id hashes. After 5 failures, a growing wait per address and username, counted over all servers | `internal/auth` |
 | One user reading another's data | Every query filters by user, and every route is tested for it | `internal/store`, `internal/api` |
 | Requests from other websites | Checked by the browser's `Sec-Fetch-Site` and `Origin` headers, plus `SameSite` cookies | `internal/api/server.go` |

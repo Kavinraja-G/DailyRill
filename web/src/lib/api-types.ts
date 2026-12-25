@@ -141,6 +141,27 @@ export interface paths {
         patch: operations["updateSettings"];
         trace?: never;
     };
+    "/me/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export everything you have here as one file; docs/export-format.md describes it */
+        get: operations["exportData"];
+        put?: never;
+        /**
+         * Import such a file (up to 2 GB), adding to what you have
+         * @description Nothing is removed, and importing a file twice changes nothing. A file that cannot be used gives a normal error. After that, the answer is one JSON object per line: first some with percent, then one with done or error. If the connection ends before that, send the same file again; it goes on where it stopped.
+         */
+        post: operations["importData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -527,6 +548,20 @@ export interface components {
              */
             remove_after_months?: 0 | 1 | 3 | 6 | 12;
         };
+        /** @description One of these per line */
+        ImportProgress: {
+            percent: number;
+        } | {
+            done: components["schemas"]["Imported"];
+        } | components["schemas"]["Error"];
+        Imported: {
+            feeds_added: number;
+            articles_added: number;
+            /** @description Were here already and are now also read or starred */
+            articles_updated: number;
+            /** @description Entries that could not be used */
+            skipped: number;
+        };
         Folder: {
             /** Format: int64 */
             id: number;
@@ -830,6 +865,54 @@ export interface operations {
                     "application/json": components["schemas"]["Settings"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    exportData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A zip file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    importData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description Progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": components["schemas"]["ImportProgress"];
+                };
+            };
+            400: components["responses"]["Error"];
+            413: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

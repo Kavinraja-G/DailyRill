@@ -424,6 +424,44 @@ func FuzzSanitise(f *testing.F) {
 	})
 }
 
+// Very long articles skip the tree, which takes a lot of memory. They must come
+// out as safe as others, and what we stored before must stay as it is.
+func TestVeryLongArticles(t *testing.T) {
+	t.Parallel()
+	base, _ := url.Parse("https://example.com/")
+	const bad = `<p onclick="x()">Hi<script>alert(1)</script><a href="javascript:x">l</a><img src=x onerror=1><noscript><p title="</noscript><img src=x onerror=1>"></p><svg><style></style></svg>`
+	out, _ := sanitise(strings.Repeat(bad, maxTree/len(bad)+1), base)
+	assertSafe(t, out)
+	if !strings.Contains(out, "Hi") {
+		t.Errorf("the text is gone: %.200s", out)
+	}
+	const good = `<p>Some “text” &amp; a <a href="/x">link</a></p><img src="https://example.com/i.png" width="5"><video src="v.mp4"></video>`
+	part, _ := sanitise(good, base)
+	long := strings.Repeat(part, maxTree/len(part)+1)
+	if again, _ := sanitise(long, base); again != long {
+		t.Errorf("changed: %.300s\n%.300s", part, again)
+	}
+}
+
+func TestItemClean(t *testing.T) {
+	t.Parallel()
+	it := Item{GUID: " 1 ", URL: "javascript:x", Title: " a\n b ", Author: strings.Repeat("x", 2000), ImageURL: "//example.com/x", HTML: `<a href="/rel">x</a> <b>y</b>`}
+	if !it.Clean() || it.GUID != "1" || it.URL != "" || it.Title != "a b" || len(it.Author) != maxTitleRunes || it.ImageURL != "" || it.Text != "x y" || strings.Contains(it.HTML, "/rel") {
+		t.Errorf("%+v", it)
+	}
+	it = Item{GUID: "1", URL: "https://example.com/a/b", HTML: `<p>A <a href="c">c</a></p>`}
+	if !it.Clean() || it.Title != "A c" || !strings.Contains(it.HTML, `href="https://example.com/a/c"`) {
+		t.Errorf("%+v", it)
+	}
+	before := it
+	if it.Clean(); it != before {
+		t.Errorf("not stable: %+v", it)
+	}
+	if (&Item{HTML: "x"}).Clean() {
+		t.Error("an article without an id")
+	}
+}
+
 func TestLargeFeedsAreParsedOneAtATime(t *testing.T) {
 	t.Parallel()
 	const head, tail = `<rss version="2.0"><channel><title>T</title><item><title>x</title><description>`, `</description></item></channel></rss>`

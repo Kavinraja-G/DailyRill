@@ -62,6 +62,7 @@ patches:
 
 - `DAILYRILL_TRUSTED_PROXIES` should be the network of the pods of your ingress controller. Without it, all visitors seem to have the same address, and one person's wrong passwords can lock out everyone who uses the same name.
 - [`ingress.yaml`](../deploy/kubernetes/ingress.yaml) is an example for an Ingress.
+- People can import files of up to 2 GB. The nginx Ingress refuses more than 1 MB unless you raise [its limit](operations.md#moving-to-another-server-or-database).
 - All settings are in [Configuration](configuration.md).
 
 ## How several copies work together

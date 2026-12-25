@@ -34,6 +34,12 @@ eventually() {
 }
 sent() { k logs client | grep -c '^request' || true; }
 leaders() { k logs -l app.kubernetes.io/name=dailyrill --tail=-1 | grep -c "this server fetches the feeds" || true; }
+# move_data: exports everything and imports it again, which needs a place to write
+move_data() {
+	k exec client -- sh -c "cd /tmp && curl -s -o /dev/null -c jar -d '$account' http://dailyrill/api/v1/session &&
+		curl -sf -b jar -o data.zip http://dailyrill/api/v1/me/data &&
+		curl -s -b jar --data-binary @data.zip http://dailyrill/api/v1/me/data" | grep -q '"done"'
+}
 account='{"username":"root","password":"a long password"}'
 
 test_postgres() {
@@ -72,6 +78,7 @@ test_postgres() {
 	restarts=$(k get pods -l app.kubernetes.io/name=dailyrill -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}')
 	[ "$restarts" = "0 0" ] || fail "restarts: $restarts"
 	eventually '"username":"root"' call POST /api/v1/session "$account" || fail "login after the outage"
+	move_data || fail "importing a file"
 	step "passed"
 }
 
@@ -88,6 +95,7 @@ test_sqlite() {
 	rolled_out || fail "the update got stuck"
 	eventually '"version":"v2"' call GET /api/v1/status || fail "still the old version"
 	call GET /api/v1/status | grep -q '"setup_required":false' || fail "the data is gone"
+	move_data || fail "importing a file"
 	step "passed"
 }
 

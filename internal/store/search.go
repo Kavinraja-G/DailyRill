@@ -157,11 +157,35 @@ func (s *Store) searchPostgres(ctx context.Context, userID int64, q ArticleQuery
 		") SELECT "+articleCols+" FROM x JOIN articles a ON a.id = x.article_id WHERE true"+page, words, fromArgs, scopeArgs)
 }
 
+// indexWords returns what the search index holds of an article: one value for
+// Postgres, and title, author and text for SQLite.
+func indexWords(it *feed.Item, pg bool) []string {
+	texts := []string{CleanText(it.Title), CleanText(it.Author), CleanText(it.Text)}
+	if pg {
+		return []string{searchVector(texts...)}
+	}
+	for i := range texts {
+		texts[i] = strings.Join(searchWords(texts[i]), " ")
+	}
+	return texts
+}
+
+// indexBatch adds many new articles, given as JSON with id and words.
+func indexBatch(ctx context.Context, tx *txn, list string) error {
+	query := `INSERT INTO article_search (rowid, title, author, body)
+		SELECT v.value->>'id', v.value->>'$.words[0]', v.value->>'$.words[1]', v.value->>'$.words[2]' FROM `
+	if tx.pg {
+		query = "INSERT INTO article_search (article_id, words) SELECT CAST(v.value->>'id' AS BIGINT), CAST(v.value->'words'->>0 AS TSVECTOR) FROM "
+	}
+	_, err := tx.ExecContext(ctx, query+tx.jsonRows(), list)
+	return err
+}
+
 func indexArticle(ctx context.Context, tx *txn, id int64, replace bool, it *feed.Item) error {
-	title, author, text := CleanText(it.Title), CleanText(it.Author), CleanText(it.Text)
+	words := indexWords(it, tx.pg)
 	if tx.pg {
 		_, err := tx.ExecContext(ctx, `INSERT INTO article_search (article_id, words) VALUES (?, CAST(? AS TSVECTOR))
-			ON CONFLICT (article_id) DO UPDATE SET words = excluded.words`, id, searchVector(title, author, text))
+			ON CONFLICT (article_id) DO UPDATE SET words = excluded.words`, id, words[0])
 		return err
 	}
 	if replace {
@@ -169,7 +193,6 @@ func indexArticle(ctx context.Context, tx *txn, id int64, replace bool, it *feed
 			return err
 		}
 	}
-	words := func(s string) string { return strings.Join(searchWords(s), " ") }
-	_, err := tx.ExecContext(ctx, "INSERT INTO article_search (rowid, title, author, body) VALUES (?, ?, ?, ?)", id, words(title), words(author), words(text))
+	_, err := tx.ExecContext(ctx, "INSERT INTO article_search (rowid, title, author, body) VALUES (?, ?, ?, ?)", id, words[0], words[1], words[2])
 	return err
 }

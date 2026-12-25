@@ -34,6 +34,7 @@ flowchart LR
 | `internal/events` | Tells other parts what happened | Who listens |
 | `internal/pgtest` | Lets tests run on Postgres | |
 | `internal/opml` | Reads and writes OPML | |
+| `internal/userdata` | Reads and writes export files | The database |
 | `internal/xmlclean` | Repairs common faults in XML files, for feeds and OPML | |
 | `web` | The Svelte app, embedded into the program | |
 

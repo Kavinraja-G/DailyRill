@@ -36,6 +36,30 @@ docker compose run --rm dailyrill restore /data/backups/<file>
 docker compose up -d
 ```
 
+## Moving to another server or database
+
+A backup moves a whole SQLite server: copy it over and use `dailyrill restore`. In all other cases, such as from SQLite to Postgres, each person brings their own data:
+
+1. On the old server, under **Settings > Import & export**, export everything.
+2. On the new server, create the account and import the file in the same place.
+
+Importing only adds, so it does not matter if the new account already has something in it. If it is interrupted, import the file again. [The export file](export-format.md) describes what is in it.
+
+Uploads can be up to 2 GB. **Proxies often allow far less.** With nginx, set `client_max_body_size 2g;`. With the nginx Ingress on Kubernetes, add the annotation `nginx.ingress.kubernetes.io/proxy-body-size: 2g`. Or import the file on the server, where there is no limit:
+
+```sh
+dailyrill import <username> <file>    # the server can keep running
+```
+
+With Docker Compose:
+
+```sh
+docker compose cp dailyrill-export-2026-12-25.zip dailyrill:/data/
+docker compose exec dailyrill dailyrill import <username> /data/dailyrill-export-2026-12-25.zip
+```
+
+During an upload, the file is in the data folder, or with Postgres in the system's folder for temporary files (`TMPDIR`).
+
 ## Postgres
 
 With Postgres, `backup`, `restore` and automatic backups are not available, because Postgres has better tools. Use the automatic backups of your provider, or run this every day and copy the file to another machine:

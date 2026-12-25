@@ -32,7 +32,7 @@ DAILYRILL_DATABASE_URL=postgres://user:password@host:5432/dailyrill?sslmode=veri
 - Several DailyRill servers can share one database. See [Kubernetes](kubernetes.md#how-several-copies-work-together).
 - Connect directly or through a pooler in session mode, not through PgBouncer's transaction mode.
 - **DailyRill does not back up Postgres.** See [Backups and upgrades](operations.md#postgres).
-- Data does not move between SQLite and Postgres by itself. A new Postgres database starts empty.
+- A new Postgres database starts empty. Everyone can bring their data along; see [Moving to another server or database](operations.md#moving-to-another-server-or-database).
 
 [`compose.postgres.yaml`](../compose.postgres.yaml) is a complete example.
 

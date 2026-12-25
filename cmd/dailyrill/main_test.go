@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +148,50 @@ func TestConfiguredAdmin(t *testing.T) {
 	users, err := st.Users(ctx)
 	if err != nil || len(users) != 1 || users[0].Username != "root" || !users[0].IsAdmin {
 		t.Fatal(users, err)
+	}
+}
+
+func TestImport(t *testing.T) {
+	st, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	u, err := st.CreateUser(ctx, "old", "hash", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFeed(ctx, u.ID, "https://a.example/", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "data.zip")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(st.ExportUserData(ctx, u.ID, f, "test"), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	t.Setenv("DAILYRILL_DATA_DIR", dir)
+	to, err := store.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer to.Close() // stays open: the server may run meanwhile
+	if u, err = to.CreateUser(ctx, "new", "hash", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{}, {"new"}, {"nobody", path}, {"new", path + "x"}, {"new", dir + "/dailyrill.db"}} {
+		if run(ctx, "import", args) == nil {
+			t.Errorf("%q: no error", args)
+		}
+	}
+	if err := run(ctx, "import", []string{"NEW", path}); err != nil {
+		t.Fatal(err)
+	}
+	if feeds, err := to.Feeds(ctx, u.ID); err != nil || len(feeds) != 1 {
+		t.Error(feeds, err)
 	}
 }

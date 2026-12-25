@@ -84,9 +84,9 @@ test('folders, feed menu, and moving feeds by OPML', async ({ page, site }) => {
 	await expect(feeds.getByRole('link', { name: /The river/ })).toBeHidden();
 	await feeds.getByRole('button', { name: 'Open Local' }).click();
 
-	await page.goto('/?settings=feeds');
+	await page.goto('/?settings=import-export');
 	const download = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Export OPML' }).click();
+	await page.getByRole('button', { name: 'Export feeds' }).click();
 	const file = await (await download).path();
 	await page.goto('/');
 	await feeds.getByRole('listitem').filter({ hasText: 'The river' }).last().hover();
@@ -95,9 +95,8 @@ test('folders, feed menu, and moving feeds by OPML', async ({ page, site }) => {
 	await page.getByRole('button', { name: 'Unfollow' }).click();
 	await expect(feeds.getByRole('link', { name: /The river/ })).toBeHidden();
 
-	await page.goto('/?settings=feeds');
-	await page.getByRole('dialog').getByLabel('Import OPML').setInputFiles(file);
-	await expect(page.getByText('Added 1 feed')).toBeVisible();
+	await page.getByLabel('Import a file').setInputFiles(file); // offered to everyone without feeds
+	await expect(page.getByRole('dialog').getByText('Added 1 feed.')).toBeVisible();
 	await page.goto('/');
 	await expect(feeds.getByRole('link', { name: /The river/ })).toContainText('80');
 });
@@ -214,7 +213,7 @@ test('settings on a phone open one section at a time', async ({ page }) => {
 	await setUp(page);
 	await page.goto('/?settings=');
 	await expect(page.getByRole('heading', { name: 'Appearance' })).toBeHidden();
-	for (const name of ['Appearance', 'Feeds', 'Account', 'People', 'Backups', 'Keyboard shortcuts']) {
+	for (const name of ['Appearance', 'Feeds', 'Import & export', 'Account', 'People', 'Backups', 'Keyboard shortcuts']) {
 		await page.getByRole('link', { name }).click();
 		await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -461,3 +460,37 @@ for (const [name, env, text] of [
 			await expect(dialog.getByRole('listitem').filter({ hasText: 'KB' })).toHaveCount(1);
 		});
 	});
+
+test('everything can be exported, and imported again', async ({ page, site }, info) => {
+	await setUp(page);
+	await follow(page, site.url);
+	const list = page.getByRole('main');
+	await list.getByRole('link', { name: story(1) }).click();
+	await expect(page.getByRole('article')).toContainText('Text of story 1.');
+	await page.keyboard.press('s');
+	await expect(page.getByRole('button', { name: 'Star' })).toHaveAttribute('aria-pressed', 'true');
+
+	await page.goto('/?settings=import-export');
+	const settings = page.getByRole('dialog');
+	const [saved] = await Promise.all([page.waitForEvent('download'), settings.getByRole('link', { name: 'Export everything' }).click()]);
+	expect(saved.suggestedFilename()).toMatch(/^dailyrill-export-\d{4}-\d\d-\d\d\.zip$/);
+	const file = info.outputPath('data.zip');
+	await saved.saveAs(file);
+
+	const feeds = (await (await page.request.get('/api/v1/feeds')).json()).feeds;
+	expect((await page.request.delete('/api/v1/feeds/' + feeds[0].id)).ok()).toBe(true);
+	await page.reload();
+	await settings.getByLabel('Import a file').setInputFiles(file);
+	await expect(settings.getByText('Added 1 feed and 80 articles.')).toBeVisible();
+	await settings.getByLabel('Import a file').setInputFiles(file);
+	await expect(settings.getByText('Everything in this file was already here.')).toBeVisible();
+	await settings.getByLabel('Import a file').setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('PKhello') });
+	await expect(settings.getByRole('alert')).toHaveText('This is not a DailyRill export.');
+	await settings.getByLabel('Import a file').setInputFiles({ name: 'x.opml', mimeType: 'text/xml', buffer: Buffer.from('hello') });
+	await expect(settings.getByRole('alert')).toHaveText('This is not a valid OPML file.');
+
+	await page.goto('/?starred=1');
+	await expect(page.getByRole('main').getByRole('link', { name: /Story/ })).toHaveCount(1);
+	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Feeds' }).getByRole('link', { name: /Village News/ })).toContainText('79');
+});

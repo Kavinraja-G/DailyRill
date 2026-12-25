@@ -24,6 +24,7 @@ import (
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/scheduler"
 	"github.com/Kavinraja-G/DailyRill/internal/store"
+	"github.com/Kavinraja-G/DailyRill/internal/userdata"
 	"github.com/Kavinraja-G/DailyRill/web"
 )
 
@@ -37,6 +38,7 @@ Usage:
                                         (add -admin to also make it an admin)
   dailyrill backup                      write a verified backup; safe while the server runs
   dailyrill restore <file>              replace the database with a backup; stop the server first
+  dailyrill import <username> <file>    add an export (Settings > Import & export) to an account
   dailyrill healthcheck                 exit 0 if the server on this machine answers
   dailyrill version
 
@@ -87,6 +89,8 @@ func run(ctx context.Context, cmd string, args []string) error {
 			fmt.Println("Backup written and checked:", path)
 		}
 		return err
+	case "import":
+		return importData(ctx, cfg, args)
 	case "restore":
 		if cfg.DatabaseURL != "" {
 			return store.ErrOwnBackups
@@ -238,10 +242,8 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 		return err
 	}
 	defer st.Close()
-	u, err := st.UserByName(ctx, fs.Arg(0))
-	if errors.Is(err, store.ErrNotFound) {
-		return fmt.Errorf("there is no user named %q", fs.Arg(0))
-	} else if err != nil {
+	u, err := userNamed(ctx, st, fs.Arg(0))
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "New password for %s (visible as you type): ", u.Username)
@@ -270,6 +272,50 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 		fmt.Fprintln(os.Stderr, "Password login is off: set DAILYRILL_PASSWORD_LOGIN=true and restart to use it.")
 	}
 	return nil
+}
+
+// importData is for files that are too large to upload.
+func importData(ctx context.Context, cfg *config.Config, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: dailyrill import <username> <file>")
+	}
+	in, err := os.Open(args[1])
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	file, err := userdata.Open(in, info.Size())
+	if err != nil {
+		return err
+	}
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	u, err := userNamed(ctx, st, args[0])
+	if err != nil {
+		return err
+	}
+	loaded, err := st.ImportUserData(ctx, u.ID, file, func(percent int) { fmt.Fprintf(os.Stderr, "\r%d%%", percent) })
+	fmt.Fprint(os.Stderr, "\r")
+	if err != nil {
+		return fmt.Errorf("%w (what was imported so far stays, and the same command continues)", err)
+	}
+	fmt.Printf("Added %d feeds and %d articles for %s, updated %d articles, skipped %d entries.\n", loaded.Feeds, loaded.Articles, u.Username, loaded.Updated, loaded.Skipped)
+	return nil
+}
+
+func userNamed(ctx context.Context, st *store.Store, name string) (store.User, error) {
+	u, err := st.UserByName(ctx, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return u, fmt.Errorf("there is no user named %q", name)
+	}
+	return u, err
 }
 
 func healthcheck(ctx context.Context, cfg *config.Config) error {
