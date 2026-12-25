@@ -1,0 +1,48 @@
+# DailyRill with Postgres. Most people do not need this: compose.yaml keeps
+# everything in one SQLite file and makes its own backups.
+#
+#   openssl rand -hex 24 > postgres_password.txt && chmod 600 postgres_password.txt
+#   echo "postgres://dailyrill:$(cat postgres_password.txt)@db/dailyrill?sslmode=disable" > database_url.txt
+#   docker compose -f compose.postgres.yaml up -d --build
+#
+# DailyRill does not back up Postgres. See docs/operations.md.
+services:
+  dailyrill:
+    image: ghcr.io/kavinraja-g/dailyrill:latest
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:8080:8080" # as in compose.yaml: this machine only
+    environment:
+      DAILYRILL_DATABASE_URL_FILE: /run/secrets/database_url
+    secrets: [database_url]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dailyrill
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, because the first start briefly answers on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dailyrill"]
+      interval: 5s
+      start_period: 30s
+
+secrets:
+  database_url:
+    file: ./database_url.txt # must be readable by user 65532
+  postgres_password:
+    file: ./postgres_password.txt
+
+volumes:
+  postgres:

@@ -135,7 +135,7 @@ func TestSaveFetch(t *testing.T) {
 	}
 	// The search index is emptied with the feed.
 	for _, word := range []string{"rewritten", "two", "three"} {
-		if n := count(t, s, "SELECT count(*) FROM article_search WHERE article_search MATCH ?", word); n != 0 {
+		if n := indexed(t, s, word); n != 0 {
 			t.Errorf("%q still indexed", word)
 		}
 	}
@@ -213,7 +213,7 @@ func TestUsers(t *testing.T) {
 			t.Errorf("%d rows left in %s", n, table)
 		}
 	}
-	if n := count(t, s, "SELECT count(*) FROM article_search WHERE article_search MATCH 'secretword'"); n != 0 {
+	if n := indexed(t, s, "secretword"); n != 0 {
 		t.Error("search index not emptied")
 	}
 	if err := s.DeleteUser(ctx, bob.ID); !errors.Is(err, ErrNotFound) {
@@ -299,10 +299,10 @@ func TestUpgrade(t *testing.T) {
 	newFeed(t, s, u.ID, "https://a.example/", nil)
 	check(t, s.Close())
 
-	first, err := migrationFiles.ReadFile("migrations/0001_init.sql")
+	first, err := migrationFiles.ReadFile("migrations/sqlite/0001_init.sql")
 	check(t, err)
 	with := func(second string) fstest.MapFS {
-		return fstest.MapFS{"migrations/0001_init.sql": {Data: first}, "migrations/0002_next.sql": {Data: []byte(second)}}
+		return fstest.MapFS{"migrations/sqlite/0001_init.sql": {Data: first}, "migrations/sqlite/0002_next.sql": {Data: []byte(second)}}
 	}
 	// A broken step must leave the database exactly as it was.
 	if _, err := openWith(ctx, dir, with("ALTER TABLE feeds ADD COLUMN x TEXT; SELECT nonsense;")); err == nil {

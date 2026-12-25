@@ -4,7 +4,7 @@ A fast, self-hosted feed reader. One small program, one data folder, and your ow
 
 ![The article list and reader](docs/images/reader.png)
 
-- **Simple to run.** A single binary or container with SQLite inside. No other services.
+- **Simple to run.** A single binary or container with SQLite inside. No other services. Postgres is supported if you prefer it.
 - **Made for reading.** List and grid views, dark and light themes with your choice of accent color, adjustable article text, keyboard shortcuts, and full-text search.
 - **Easy to move to.** Follows RSS, Atom and JSON feeds, finds the feed of a website for you, and imports and exports OPML with nested folders.
 - **Careful with your data.** Crash-safe writes and a checked backup every day.

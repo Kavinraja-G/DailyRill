@@ -6,7 +6,12 @@ Why things are the way they are, and what would make us change our minds.
 Easy to deploy and to build for every platform, and many self-hosters can read it. SQLite is a pure-Go port (`modernc.org/sqlite`), so no C compiler is needed. It is slower than the C version, which has not mattered so far.
 
 ## SQLite first
-One file, no second service, and transactions that survive a power cut. One process writes at a time, which suits a server for a household or a team. **Reconsider** when someone needs several server copies or has many users writing at once: Postgres is planned for that.
+One file, no second service, and transactions that survive a power cut. One process writes at a time, which suits a server for a household or a team.
+
+## Postgres as an option
+For people who already run it, or whose data must live on another machine. Both databases run the same queries, with small differences handled in `internal/store/db.go` and `search.go`. Two separate stores would drift apart.
+
+DailyRill writes one transaction at a time to Postgres too. This keeps the rules that the code relies on, such as article ids becoming visible in order, and rules out a whole class of errors that would only show up under load. Reading happens in parallel. **Reconsider** when several servers should share one database.
 
 ## No shared articles between users
 See [Data model](data-model.md). **Reconsider** if large installs follow mostly the same feeds.

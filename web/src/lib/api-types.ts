@@ -514,6 +514,8 @@ export interface components {
             content: string;
         };
         Backups: {
+            /** @description False with Postgres, which DailyRill does not back up */
+            managed: boolean;
             /** @description Empty when the latest backup passed its integrity check */
             last_error: string;
             backups: {

@@ -15,6 +15,10 @@
 </script>
 
 <Section title="Backups">
+	{#if backups && !backups.managed}
+		<p>This server keeps its data in Postgres. DailyRill does not back that up, so make sure that something else does.</p>
+		<p class="text-ink-soft">Postgres has its own tool for this, <strong>pg_dump</strong>, and most hosting providers offer automatic backups.</p>
+	{:else}
 	<section class="flex flex-wrap items-center gap-x-10 gap-y-4">
 		<p class="flex-1 basis-72 text-ink-soft">DailyRill makes a backup every day, checks it for damage, and keeps the last 7.</p>
 		<button class="btn btn-main" disabled={task.busy} onclick={backUp}>{task.busy ? 'Backing up…' : 'Back up now'}</button>
@@ -42,5 +46,6 @@
 			<h3 class="font-semibold">Keep a copy somewhere else</h3>
 			<p class="mt-1 text-ink-soft">These files are on the same disk as your articles. Copy the backups folder to another machine, so a broken disk cannot take both.</p>
 		</section>
+	{/if}
 	{/if}
 </Section>

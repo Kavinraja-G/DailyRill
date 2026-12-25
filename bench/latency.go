@@ -75,6 +75,7 @@ func latencies(s *server, dir string, n int) ([]row, error) {
 		{fmt.Sprintf("folder of %d feeds", folderFeeds), true, fixed(fmt.Sprintf("/articles?folder_id=%d", folderID))},
 		{"search, common word", false, fixed("/articles?q=" + commonWord)},
 		{"search, rare word", false, fixed("/articles?q=" + rareWord)},
+		{"search, several words", false, fixed("/articles?q=" + commonWord + "+" + vocabulary[0] + "+" + vocabulary[1])},
 		{"GET /feeds (unread counts)", false, fixed("/feeds")},
 	} {
 		if _, err := q.call(0); err != nil { // warm up
@@ -96,7 +97,7 @@ func latencies(s *server, dir string, n int) ([]row, error) {
 	reset := func() error {
 		_, err := db.Exec("UPDATE articles SET is_read = 0 WHERE content_hash % 5 = 0")
 		if err == nil {
-			_, err = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+			err = tidy(db)
 		}
 		return err
 	}

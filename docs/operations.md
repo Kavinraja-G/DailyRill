@@ -32,9 +32,27 @@ docker compose run --rm dailyrill restore /data/backups/<file>
 docker compose up -d
 ```
 
+## Postgres
+
+With Postgres, `backup`, `restore` and the daily backups are not available, because Postgres has better tools. Use the automatic backups of your provider, or run this every day and copy the file to another machine:
+
+```sh
+docker compose -f compose.postgres.yaml exec -T db pg_dump -U dailyrill -Fc dailyrill > dailyrill.dump
+```
+
+To restore, stop DailyRill and load the file into the database:
+
+```sh
+docker compose -f compose.postgres.yaml stop dailyrill
+docker compose -f compose.postgres.yaml exec -T db pg_restore -U dailyrill -d dailyrill --clean --if-exists < dailyrill.dump
+docker compose -f compose.postgres.yaml start dailyrill
+```
+
+**Make such a copy before every upgrade.** DailyRill does so only for SQLite.
+
 ## Upgrades
 
-Replace the binary or image and restart. If the database needs changes, DailyRill first saves a copy named `before-upgrade-from-v….db`. To go back to an older version, restore that copy: older versions refuse a newer database.
+Replace the binary or image and restart. If a SQLite database needs changes, DailyRill first saves a copy named `before-upgrade-from-v….db`. To go back to an older version, restore that copy: older versions refuse a newer database.
 
 ## Locked out
 

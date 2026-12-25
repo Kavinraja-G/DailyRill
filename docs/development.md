@@ -8,6 +8,7 @@ You need Go 1.27, and Node 22.17 or newer. Docker is only needed for the image.
 |---|---|
 | `make` | Builds everything into `bin/dailyrill` |
 | `make test` | Go tests with the race detector, then web unit tests |
+| `make test-postgres` | The database and API tests again, on Postgres. Needs Docker |
 | `make check` | Formatting, `go vet`, and web type checks |
 | `make e2e` | Browser tests against the built program. Once: `cd web && npx playwright install chromium` |
 | `make bench` | Performance against the targets; see [bench/README.md](../bench/README.md) |
@@ -40,6 +41,8 @@ If the route takes the id of something, add it to the isolation test in `interna
 | Permissions | `internal/api` | Every route without a login, as a non-admin, and as the wrong user |
 | OIDC | `internal/auth`, `internal/api` | Uses a small provider inside the test |
 | Whole app | `web/e2e` | Each test starts its own server and its own site to follow |
+
+Tests that use a database run on SQLite, or on Postgres if `DAILYRILL_TEST_POSTGRES` is set. If you change a query, run both. Write `?` for values and stay within what both databases understand; `internal/store/db.go` explains the rest.
 
 ## Style
 

@@ -36,9 +36,15 @@ type Backup struct {
 
 func (s *Store) backupDir() string { return filepath.Join(s.dir, "backups") }
 
+// ErrOwnBackups is returned for Postgres, which has better tools for this.
+var ErrOwnBackups = errors.New("DailyRill does not back up Postgres; use pg_dump or your provider's backups")
+
 // Backup writes a verified copy of the database and removes old ones. Reading
 // and writing continue meanwhile.
 func (s *Store) Backup(ctx context.Context) (string, error) {
+	if s.w.pg {
+		return "", ErrOwnBackups
+	}
 	path, err := s.backup(ctx, backupPrefix)
 	s.backups.errMu.Lock()
 	s.backups.lastErr = err
@@ -83,6 +89,9 @@ func (s *Store) backup(ctx context.Context, prefix string) (string, error) {
 
 // Backups lists backups, newest first, and the error of the latest run, if any.
 func (s *Store) Backups() ([]Backup, error, error) {
+	if s.w.pg {
+		return []Backup{}, nil, nil
+	}
 	entries, err := os.ReadDir(s.backupDir())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err

@@ -22,6 +22,7 @@ var (
 	feeds    = flag.Int("feeds", 500, "local feeds to subscribe to")
 	samples  = flag.Int("samples", 50, "requests per latency measurement")
 	settle   = flag.Duration("settle", time.Minute, "wait after the first fetch before reading idle memory")
+	postgres = flag.String("postgres", "", "measure on this empty Postgres database instead of SQLite")
 	keep     = flag.Bool("keep", false, "keep the data folder")
 )
 
@@ -46,6 +47,11 @@ func run() error {
 	}
 	if _, err := os.Stat(*binary); err != nil {
 		return fmt.Errorf("%w (run `make bin` first)", err)
+	}
+	if *postgres != "" {
+		if err := checkEmpty(); err != nil {
+			return err
+		}
 	}
 	dir, err := os.MkdirTemp("", "dailyrill-bench-")
 	if err != nil {
@@ -134,7 +140,7 @@ func run() error {
 
 	fmt.Printf("\n%s/%s, %d CPUs, %s\n", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), runtime.Version())
 	fmt.Printf("%d feeds x %d items on %s; %d fetched, %d failed\n", *feeds, perFeed, source.hosts, fetched, failed)
-	fmt.Printf("latency database: %d articles, %d unread\n", total, unread)
+	fmt.Printf("latency database: %s, %d articles, %d unread\n", map[bool]string{true: "Postgres", false: "SQLite"}[*postgres != ""], total, unread)
 	fmt.Printf("memory: %s\n\n", memorySource)
 	line := func(name, value, target string, miss bool) {
 		verdict := ""

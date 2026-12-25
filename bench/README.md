@@ -6,6 +6,7 @@ a temporary data folder and serves the feeds itself; nothing leaves the machine.
 ```sh
 make bench                                  # full run: 1,000,000 articles
 make bench BENCH_FLAGS="-articles 20000"    # quick run (at least 16000)
+go run ./bench -postgres "postgres://user:password@host/empty"   # on Postgres
 go run ./bench -h                           # all flags
 ```
 
@@ -32,6 +33,8 @@ unread), and it is started again. Times are whole HTTP requests over loopback,
 including JSON, one at a time, `-samples` of each (50) after one warm-up.
 "Mark everything read" runs five times, restoring the unread state in between,
 so its p95 is the slowest run.
+
+With `-postgres`, the articles are loaded in bulk, and the tables are vacuumed and analysed before measuring. The database must be empty, and keeps the data afterwards. The memory is that of DailyRill alone.
 
 The daily backup is suppressed with an empty placeholder file, so that it does
 not run during the measurements.

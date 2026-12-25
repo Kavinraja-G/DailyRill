@@ -115,7 +115,7 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 		}
 
 		title := truncate(plain(it.Title), maxTitleRunes)
-		item.GUID = strings.TrimSpace(it.GUID)
+		item.GUID = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(it.GUID, "\uFFFD"), "\x00", ""))
 		if item.GUID == "" {
 			item.GUID = item.URL
 		}

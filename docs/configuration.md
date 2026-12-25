@@ -7,13 +7,31 @@ DailyRill is set up with environment variables. All are optional.
 | Variable | Default | Meaning |
 |---|---|---|
 | `DAILYRILL_LISTEN` | `:8080` | Address and port to listen on |
-| `DAILYRILL_DATA_DIR` | `data` (`/data` in the container) | Folder for the database and backups. Must be on a local disk |
+| `DAILYRILL_DATA_DIR` | `data` (`/data` in the container) | Folder for the SQLite database and its backups. Must be on a local disk. Not used with Postgres |
+| `DAILYRILL_DATABASE_URL` | | Use Postgres instead of SQLite. See below |
 | `DAILYRILL_BASE_URL` | | Public address, such as `https://reader.example.com`. Needed for OIDC. With `https`, cookies are sent only over HTTPS |
 | `DAILYRILL_WORKERS` | `8` | Feeds fetched at the same time, 1 to 64 |
 | `DAILYRILL_TRUSTED_PROXIES` | | Networks of your reverse proxies, such as `172.16.0.0/12` |
 | `DAILYRILL_ALLOW_PRIVATE_NETWORKS` | | Private networks that feeds may be on, such as `192.168.1.0/24`. Applies to all users |
 
 Lists are separated by commas or spaces.
+
+## Postgres
+
+SQLite is the default and suits almost everyone: it needs no second service, and DailyRill backs it up for you. Choose Postgres if you already run it, or if your data must live on another machine than DailyRill.
+
+```sh
+DAILYRILL_DATABASE_URL=postgres://user:password@host:5432/dailyrill?sslmode=verify-full
+```
+
+- Postgres 15 or newer. DailyRill creates its tables in an empty database, and only needs to own that database.
+- To keep the password out of the environment, put the address into a file and set `DAILYRILL_DATABASE_URL_FILE` to its path.
+- Add `search_path=name` to the address to use a schema other than `public`. The schema must exist.
+- One DailyRill server per database. A second one refuses to start.
+- **DailyRill does not back up Postgres.** See [Backups and upgrades](operations.md#postgres).
+- Data does not move between SQLite and Postgres by itself. A new Postgres database starts empty.
+
+[`compose.postgres.yaml`](../compose.postgres.yaml) is a complete example.
 
 ## First admin
 

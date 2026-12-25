@@ -77,7 +77,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	case "reset-password":
 		return resetPassword(ctx, cfg, args)
 	case "backup":
-		st, err := store.Open(ctx, cfg.DataDir)
+		st, err := openStore(ctx, cfg)
 		if err != nil {
 			return err
 		}
@@ -88,6 +88,9 @@ func run(ctx context.Context, cmd string, args []string) error {
 		}
 		return err
 	case "restore":
+		if cfg.DatabaseURL != "" {
+			return store.ErrOwnBackups
+		}
 		if len(args) != 1 {
 			return errors.New("usage: dailyrill restore <file>")
 		}
@@ -106,15 +109,15 @@ func run(ctx context.Context, cmd string, args []string) error {
 
 func serve(ctx context.Context, cfg *config.Config) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	unlock, err := store.Lock(cfg.DataDir)
+	unlock, err := lockStore(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if store.OnNetworkShare(cfg.DataDir) {
+	if cfg.DatabaseURL == "" && store.OnNetworkShare(cfg.DataDir) {
 		log.Warn("the data folder is on a network share, where SQLite can corrupt data; move it to a local disk", "folder", cfg.DataDir)
 	}
-	st, err := store.Open(ctx, cfg.DataDir)
+	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -150,13 +153,15 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	bgCtx, stopBackground := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { sched.Run(bgCtx) })
-	background.Go(func() { dailyBackups(bgCtx, st, log) })
+	if !st.OnPostgres() {
+		background.Go(func() { dailyBackups(bgCtx, st, log) })
+	}
 	defer background.Wait()
 	defer stopBackground()
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
-	log.Info("DailyRill is running", "address", ln.Addr().String(), "version", version)
+	log.Info("DailyRill is running", "address", ln.Addr().String(), "database", databaseName(st), "version", version)
 	if has, err := st.HasUsers(ctx); err == nil && !has {
 		log.Info("open the address in a browser to create the first account")
 	}
@@ -170,6 +175,27 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	defer cancel()
 	time.AfterFunc(2*time.Second, endRequests)
 	return srv.Shutdown(stopCtx)
+}
+
+func openStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
+	if cfg.DatabaseURL != "" {
+		return store.OpenPostgres(ctx, cfg.DatabaseURL)
+	}
+	return store.Open(ctx, cfg.DataDir)
+}
+
+func databaseName(st *store.Store) string {
+	if st.OnPostgres() {
+		return "Postgres"
+	}
+	return "SQLite"
+}
+
+func lockStore(ctx context.Context, cfg *config.Config) (unlock func(), err error) {
+	if cfg.DatabaseURL != "" {
+		return store.LockPostgres(ctx, cfg.DatabaseURL)
+	}
+	return store.Lock(cfg.DataDir)
 }
 
 func createConfiguredAdmin(ctx context.Context, cfg *config.Config, st *store.Store, log *slog.Logger) error {
@@ -237,7 +263,7 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 	if fs.NArg() != 1 {
 		return errors.New("usage: dailyrill reset-password [-admin] <username>")
 	}
-	st, err := store.Open(ctx, cfg.DataDir)
+	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err
 	}

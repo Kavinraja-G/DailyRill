@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
+	"github.com/Kavinraja-G/DailyRill/internal/pgtest"
 )
 
 var ctx = context.Background()
@@ -33,7 +34,18 @@ func openDir(t testing.TB, dir string) *Store {
 	return s
 }
 
-func open(t testing.TB) *Store { return openDir(t, t.TempDir()) }
+// open returns an empty store on the database that the tests run against.
+func open(t testing.TB) *Store {
+	t.Helper()
+	address := pgtest.URL(t)
+	if address == "" {
+		return openDir(t, t.TempDir())
+	}
+	s, err := OpenPostgres(ctx, address)
+	check(t, err)
+	t.Cleanup(func() { s.Close() })
+	return s
+}
 
 func newUser(t testing.TB, s *Store, name string, admin bool) User {
 	t.Helper()
@@ -85,6 +97,15 @@ func count(t testing.TB, s *Store, query string, args ...any) (n int) {
 	t.Helper()
 	check(t, s.r.QueryRowContext(ctx, query, args...).Scan(&n))
 	return n
+}
+
+// indexed counts the entries of the search index itself, whether or not their articles exist.
+func indexed(t testing.TB, s *Store, word string) int {
+	t.Helper()
+	if s.r.pg {
+		return count(t, s, "SELECT count(*) FROM article_search WHERE words @@ CAST(? AS TSQUERY)", tsQuery(word))
+	}
+	return count(t, s, "SELECT count(*) FROM article_search WHERE article_search MATCH ?", ftsQuery(word))
 }
 
 func openRaw(t testing.TB, path string) *sql.DB {

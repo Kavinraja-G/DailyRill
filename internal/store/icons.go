@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"time"
 
@@ -19,14 +18,14 @@ const (
 func (s *Store) FeedsNeedingIcon(ctx context.Context, now time.Time, limit int) ([]Feed, error) {
 	rows, err := s.r.QueryContext(ctx, "SELECT "+feedCols+`0 FROM feeds f JOIN users u ON u.id = f.user_id
 		WHERE f.last_fetch_at IS NOT NULL AND f.last_error = '' AND u.disabled = 0
-		AND f.icon_checked_at <= CASE f.icon WHEN '' THEN ? ELSE ? END ORDER BY f.icon_checked_at, f.id LIMIT ?`,
+		AND f.icon_checked_at <= CASE f.icon WHEN '' THEN CAST(? AS BIGINT) ELSE CAST(? AS BIGINT) END ORDER BY f.icon_checked_at, f.id LIMIT ?`,
 		now.Add(-iconRetry).Unix(), now.Add(-iconRefresh).Unix(), limit)
 	return collect(rows, err, scanFeed)
 }
 
 // SaveIcon records a lookup. Without an icon it keeps the one there is.
 func (s *Store) SaveIcon(ctx context.Context, feedID int64, icon *feed.Icon, now time.Time) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *txn) error {
 		if err := mustAffect(tx.ExecContext(ctx, "UPDATE feeds SET icon_checked_at = ? WHERE id = ?", now.Unix(), feedID)); err != nil {
 			return err
 		}
@@ -37,7 +36,8 @@ func (s *Store) SaveIcon(ctx context.Context, feedID int64, icon *feed.Icon, now
 		if _, err := tx.ExecContext(ctx, "UPDATE feeds SET icon = ? WHERE id = ?", hex.EncodeToString(sum[:8]), feedID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO feed_icons (feed_id, content_type, data) VALUES (?, ?, ?)",
+		_, err := tx.ExecContext(ctx, `INSERT INTO feed_icons (feed_id, content_type, data) VALUES (?, ?, ?)
+			ON CONFLICT (feed_id) DO UPDATE SET content_type = excluded.content_type, data = excluded.data`,
 			feedID, icon.ContentType, icon.Data)
 		return err
 	})

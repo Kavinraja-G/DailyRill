@@ -135,7 +135,8 @@ func TestHostileSearch(t *testing.T) {
 	s := open(t)
 	u := newUser(t, s, "ann", true)
 	f := newFeed(t, s, u.ID, "https://a.example/", nil)
-	save(t, s, f.ID, item("1", "salt AND pepper NEAR the title:column", time.Now()), item("2", "unrelated words", time.Now()))
+	save(t, s, f.ID, item("1", "salt AND pepper NEAR the title:column", time.Now()), item("2", "unrelated words", time.Now()),
+		item("3", "Crème brûlée in Node.js for Ελλάδα, हिन्दी и Ёлка", time.Now()))
 	for _, c := range []struct {
 		q    string
 		want int
@@ -145,6 +146,8 @@ func TestHostileSearch(t *testing.T) {
 		{"NEAR(salt pepper)", 0}, {"NEAR", 1}, {"AND", 1}, {"NOT salt", 0}, {"title:column", 1}, {"title:salt", 0},
 		{"{title author} : salt", 0}, {"nosuchcolumn:x", 0}, {"pep*", 1}, {"a + b", 0}, {"\xff\xfe", 0},
 		{strings.Repeat("salt ", 40), 1},
+		{"creme BRULEE", 1}, {"node.js", 1}, {"js.node", 0}, {"js node", 1}, {"node.j", 1}, {"ελλαδα", 1}, {"елка", 1}, {"हिन्दी", 1},
+		{"''", 0}, {"' | 'salt", 1}, {"salt\\", 1}, {"salt:*", 1}, {"!salt", 1}, {strings.Repeat("x", 199), 0},
 	} {
 		list, _, err := s.Articles(ctx, u.ID, ArticleQuery{Search: c.q, Limit: 10})
 		if err != nil {

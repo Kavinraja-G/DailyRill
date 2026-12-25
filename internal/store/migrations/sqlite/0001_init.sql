@@ -97,6 +97,7 @@ CREATE TABLE article_contents (
 );
 
 -- Index only: the text itself is not stored a second time. rowid = articles.id.
+-- The text arrives already split and simplified; see search.go.
 CREATE VIRTUAL TABLE article_search USING fts5(
   title, author, body,
   content = '', contentless_delete = 1, tokenize = "unicode61 remove_diacritics 2"

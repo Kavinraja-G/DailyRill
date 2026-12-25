@@ -387,7 +387,9 @@ func (s *server) listBackups(w http.ResponseWriter, _ *http.Request, _ store.Use
 
 func (s *server) createBackup(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	http.NewResponseController(w).SetWriteDeadline(time.Time{}) // large databases take a while
-	if _, err := s.Store.Backup(r.Context()); err != nil {
+	if _, err := s.Store.Backup(r.Context()); errors.Is(err, store.ErrOwnBackups) {
+		return &apiError{http.StatusConflict, "own_backups", sentence(err.Error())}
+	} else if err != nil {
 		return err
 	}
 	return s.writeBackups(w, http.StatusCreated)
@@ -402,5 +404,5 @@ func (s *server) writeBackups(w http.ResponseWriter, status int) error {
 	if lastErr != nil {
 		msg = lastErr.Error()
 	}
-	return writeJSON(w, status, map[string]any{"backups": list, "last_error": msg})
+	return writeJSON(w, status, map[string]any{"backups": list, "last_error": msg, "managed": !s.Store.OnPostgres()})
 }

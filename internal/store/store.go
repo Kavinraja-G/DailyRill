@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -28,14 +29,14 @@ var (
 	ErrInUse     = errors.New("the data folder is in use by a running DailyRill server")
 )
 
-//go:embed migrations/*.sql
+//go:embed migrations
 var migrationFiles embed.FS
 
-// Store is safe for concurrent use. SQLite allows one writer at a time, so
-// writes share a single connection and queue in Go instead of failing as busy.
+// Store is safe for concurrent use. Writes share a single connection and queue
+// in Go: SQLite allows only one at a time, and Postgres follows the same rule.
 type Store struct {
-	w, r *sql.DB
-	dir  string
+	w, r *database
+	dir  string // empty with Postgres
 
 	backups backupState
 }
@@ -73,13 +74,14 @@ func openWith(ctx context.Context, dir string, migrations fs.FS) (*Store, error)
 		return nil, err
 	}
 	path := filepath.Join(dir, dbName)
-	w, err := sql.Open("sqlite", dsn(path))
+	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, err
 	}
+	w := &database{DB: db}
 	w.SetMaxOpenConns(1)
 	s := &Store{w: w, dir: dir}
-	if err := s.migrate(ctx, migrations); err != nil {
+	if err := s.migrate(ctx, migrations, "sqlite"); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -87,14 +89,18 @@ func openWith(ctx context.Context, dir string, migrations fs.FS) (*Store, error)
 		w.Close()
 		return nil, err
 	}
-	if s.r, err = sql.Open("sqlite", dsn(path, "query_only(1)")); err != nil {
+	if db, err = sql.Open("sqlite", dsn(path, "query_only(1)")); err != nil {
 		w.Close()
 		return nil, err
 	}
+	s.r = &database{DB: db}
 	s.r.SetMaxOpenConns(4)
 	s.r.SetMaxIdleConns(2)
 	return s, nil
 }
+
+// OnPostgres reports which database this is.
+func (s *Store) OnPostgres() bool { return s.w.pg }
 
 func (s *Store) Close() error { return errors.Join(s.r.Close(), s.w.Close()) }
 
@@ -104,19 +110,23 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.r.QueryRowContext(ctx, "SELECT 1 FROM meta LIMIT 1").Scan(&n)
 }
 
-func (s *Store) migrate(ctx context.Context, migrations fs.FS) error {
-	names, err := fs.Glob(migrations, "migrations/*.sql")
+func (s *Store) migrate(ctx context.Context, migrations fs.FS, kind string) error {
+	names, err := fs.Glob(migrations, "migrations/"+kind+"/*.sql")
 	if err != nil {
 		return err
 	}
+	read := "PRAGMA user_version"
+	if s.w.pg {
+		read = "SELECT COALESCE(max(version), 0) FROM schema_version"
+	}
 	var version int
-	if err := s.w.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+	if err := s.w.QueryRowContext(ctx, read).Scan(&version); err != nil {
 		return err
 	}
 	if version > len(names) {
 		return fmt.Errorf("the database was made by a newer DailyRill (schema %d, this version knows %d)", version, len(names))
 	}
-	if version > 0 && version < len(names) {
+	if version > 0 && version < len(names) && !s.w.pg {
 		if _, err := s.backup(ctx, fmt.Sprintf("%s%d-", preUpgradePrefix, version)); err != nil {
 			return fmt.Errorf("backup before upgrade: %w", err)
 		}
@@ -126,11 +136,22 @@ func (s *Store) migrate(ctx context.Context, migrations fs.FS) error {
 		if err != nil {
 			return err
 		}
-		err = s.write(ctx, func(tx *sql.Tx) error {
+		err = s.write(ctx, func(tx *txn) error {
+			if tx.pg {
+				// Another process may have got here first.
+				var now int
+				if err := tx.QueryRowContext(ctx, read).Scan(&now); err != nil || now > i {
+					return err
+				}
+			}
 			if _, err := tx.ExecContext(ctx, string(script)); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", i+1))
+			set := fmt.Sprintf("PRAGMA user_version = %d", i+1)
+			if tx.pg {
+				set = fmt.Sprintf("INSERT INTO schema_version VALUES (%d)", i+1)
+			}
+			_, err := tx.ExecContext(ctx, set)
 			return err
 		})
 		if err != nil {
@@ -140,13 +161,20 @@ func (s *Store) migrate(ctx context.Context, migrations fs.FS) error {
 	return nil
 }
 
-func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
+func (s *Store) write(ctx context.Context, fn func(*txn) error) error {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := fn(tx); err != nil {
+	if s.w.pg {
+		// The single connection orders the writes of this process; this lock
+		// those of others, such as the command line.
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock("+pgWriteLock+")"); err != nil {
+			return err
+		}
+	}
+	if err := fn(&txn{tx, s.w.pg}); err != nil {
 		return translate(err)
 	}
 	return translate(tx.Commit())
@@ -155,6 +183,10 @@ func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
 func translate(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
+	}
+	var p *pgconn.PgError
+	if errors.As(err, &p) && p.Code == "23505" { // unique_violation
+		return ErrConflict
 	}
 	var e *sqlite.Error
 	if errors.As(err, &e) && e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
@@ -176,7 +208,7 @@ func mustAffect(res sql.Result, err error) error {
 	return nil
 }
 
-func nextSeq(ctx context.Context, tx *sql.Tx) (seq int64, err error) {
+func nextSeq(ctx context.Context, tx *txn) (seq int64, err error) {
 	err = tx.QueryRowContext(ctx, "UPDATE meta SET value = value + 1 WHERE key = 'change_seq' RETURNING value").Scan(&seq)
 	return seq, err
 }

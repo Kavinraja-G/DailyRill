@@ -84,7 +84,7 @@ func (s *Store) Articles(ctx context.Context, userID int64, q ArticleQuery) ([]A
 
 	var feeds string // JSON list of feed ids, when limited to some feeds
 	if q.FeedID != 0 || q.FolderID != 0 {
-		ids, err := s.scopeFeeds(ctx, s.r, userID, q.FeedID, q.FolderID)
+		ids, err := s.scopeFeeds(ctx, userID, q.FeedID, q.FolderID)
 		if err != nil {
 			return nil, "", err
 		}
@@ -98,12 +98,19 @@ func (s *Store) Articles(ctx context.Context, userID int64, q ArticleQuery) ([]A
 	case q.Search != "" && search == "":
 		return []Article{}, "", nil
 	case search != "":
+		if s.r.pg {
+			list, err := s.searchPostgres(ctx, userID, q, filter, feeds, curB)
+			if err != nil {
+				return nil, "", err
+			}
+			return onePage(list, q.Limit)
+		}
 		// Ordered by id (arrival), which the search index can stream. Ordering by
 		// date would mean loading every match of a common word first.
 		query, args = "SELECT "+articleCols+` FROM article_search JOIN articles a ON a.id = article_search.rowid
 			WHERE article_search MATCH ? AND a.user_id = ?`+filter, []any{search, userID}
 		if feeds != "" {
-			query += " AND a.feed_id IN (SELECT value FROM json_each(?))"
+			query += " AND a.feed_id IN (" + s.r.idList() + ")"
 			args = append(args, feeds)
 		}
 		if q.Cursor != "" {
@@ -114,6 +121,12 @@ func (s *Store) Articles(ctx context.Context, userID int64, q ArticleQuery) ([]A
 	case feeds != "":
 		// Take one page from each feed's index and merge, so cost depends on the
 		// number of feeds and not on how many articles they hold.
+		if s.r.pg {
+			query = "SELECT " + articleCols + " FROM (" + s.r.idList() + ") f(id) CROSS JOIN LATERAL (SELECT * FROM articles a WHERE a.feed_id = f.id" +
+				filter + page + order + ") a" + order
+			args = append([]any{feeds}, pageArgs...)
+			break
+		}
 		query = "SELECT " + articleCols + ` FROM json_each(?) f CROSS JOIN articles a WHERE a.id IN (
 			SELECT a.id FROM articles a WHERE a.feed_id = f.value` + filter + page + order + ")" + order
 		args = append([]any{feeds}, pageArgs...)
@@ -126,19 +139,22 @@ func (s *Store) Articles(ctx context.Context, userID int64, q ArticleQuery) ([]A
 	if err != nil {
 		return nil, "", err
 	}
-	next := ""
-	if len(list) > q.Limit {
-		list = list[:q.Limit]
-		last := list[len(list)-1]
-		next = formatCursor(last.PublishedAt.Unix(), last.ID)
-	}
-	return list, next, nil
+	return onePage(list, q.Limit)
 }
 
-// MaxArticleID returns the newest article id handed out so far. Read it before
+// onePage cuts off the extra article that shows there is a next page.
+func onePage(list []Article, limit int) ([]Article, string, error) {
+	if len(list) <= limit {
+		return list, "", nil
+	}
+	last := list[limit-1]
+	return list[:limit], formatCursor(last.PublishedAt.Unix(), last.ID), nil
+}
+
+// MaxArticleID returns the newest article id. Later articles always get higher ones. Read it before
 // listing articles, so that marking up to it never covers one not yet shown.
 func (s *Store) MaxArticleID(ctx context.Context) (id int64, err error) {
-	err = s.r.QueryRowContext(ctx, "SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'articles'), 0)").Scan(&id)
+	err = s.r.QueryRowContext(ctx, "SELECT COALESCE(max(id), 0) FROM articles").Scan(&id)
 	return id, err
 }
 
@@ -152,36 +168,28 @@ func parseCursor(s string, a, b *int64) error {
 	return nil
 }
 
-type querier interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
 // scopeFeeds returns the user's feed ids in a feed or folder tree as JSON.
-func (s *Store) scopeFeeds(ctx context.Context, db querier, userID, feedID, folderID int64) (ids string, err error) {
-	if feedID != 0 {
-		err = db.QueryRowContext(ctx, "SELECT json_array(id) FROM feeds WHERE id = ? AND user_id = ?", feedID, userID).Scan(&ids)
-		return ids, translate(err)
+func (s *Store) scopeFeeds(ctx context.Context, userID, feedID, folderID int64) (string, error) {
+	table, id := "feeds", feedID
+	query, args := "SELECT id FROM feeds WHERE id = ?", []any{feedID}
+	if feedID == 0 {
+		table, id = "folders", folderID
+		query, args = `WITH RECURSIVE tree(id) AS (
+				SELECT id FROM folders WHERE id = ?
+				UNION SELECT c.id FROM folders c JOIN tree ON c.parent_id = tree.id)
+			SELECT id FROM feeds WHERE folder_id IN (SELECT id FROM tree)`, []any{folderID}
 	}
-	var found bool
-	err = db.QueryRowContext(ctx, `WITH RECURSIVE tree(id) AS (
-			SELECT id FROM folders WHERE id = ? AND user_id = ?
-			UNION SELECT c.id FROM folders c JOIN tree ON c.parent_id = tree.id)
-		SELECT EXISTS (SELECT 1 FROM tree), (SELECT json_group_array(id) FROM feeds WHERE folder_id IN tree)`,
-		folderID, userID).Scan(&found, &ids)
-	if err == nil && !found {
-		err = ErrNotFound
+	var one int
+	if err := s.r.QueryRowContext(ctx, "SELECT 1 FROM "+table+" WHERE id = ? AND user_id = ?", id, userID).Scan(&one); err != nil {
+		return "", translate(err)
 	}
-	return ids, err
-}
-
-// ftsQuery quotes each word, so nothing the user types is search syntax. The
-// last word also matches as a prefix, which suits search-as-you-type.
-func ftsQuery(s string) string {
-	words := strings.Fields(strings.NewReplacer(`"`, " ", "\x00", " ").Replace(s))
-	if len(words) == 0 {
-		return ""
+	rows, err := s.r.QueryContext(ctx, query, args...)
+	ids, err := collect(rows, err, func(sc scanner) (v int64, err error) { return v, sc.Scan(&v) })
+	if err != nil {
+		return "", err
 	}
-	return `"` + strings.Join(words, `" "`) + `"*`
+	list, err := json.Marshal(ids)
+	return string(list), err
 }
 
 func (s *Store) Article(ctx context.Context, userID, id int64) (d ArticleDetail, err error) {
@@ -193,7 +201,7 @@ func (s *Store) Article(ctx context.Context, userID, id int64) (d ArticleDetail,
 }
 
 func (s *Store) UpdateArticle(ctx context.Context, userID, id int64, read, starred *bool) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *txn) error {
 		seq, err := nextSeq(ctx, tx)
 		if err != nil {
 			return err
@@ -213,17 +221,17 @@ func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID in
 	// theirs, and "+" keeps SQLite from choosing the former for the latter.
 	scope, args := "user_id = ?", []any{userID}
 	if feedID != 0 || folderID != 0 {
-		feeds, err := s.scopeFeeds(ctx, s.r, userID, feedID, folderID)
+		feeds, err := s.scopeFeeds(ctx, userID, feedID, folderID)
 		if err != nil {
 			return 0, err
 		}
-		scope, args = "+user_id = ? AND feed_id IN (SELECT value FROM json_each(?))", []any{userID, feeds}
+		scope, args = "+user_id = ? AND feed_id IN ("+s.r.idList()+")", []any{userID, feeds}
 	}
 	query := "UPDATE articles SET is_read = 1, change_seq = ? WHERE id IN (SELECT id FROM articles WHERE " + scope +
 		" AND is_read = 0 AND id <= ? LIMIT ?)"
 	for {
 		var n int64
-		err := s.write(ctx, func(tx *sql.Tx) error {
+		err := s.write(ctx, func(tx *txn) error {
 			seq, err := nextSeq(ctx, tx)
 			if err != nil {
 				return err
@@ -258,11 +266,16 @@ func (s *Store) Changes(ctx context.Context, userID int64, cursor string, limit 
 			return c, err
 		}
 	}
-	tx, err := s.r.BeginTx(ctx, &sql.TxOptions{ReadOnly: true}) // one snapshot for all three reads
+	opts := &sql.TxOptions{ReadOnly: true} // one snapshot for all three reads
+	if s.r.pg {
+		opts.Isolation = sql.LevelRepeatableRead // SQLite always works this way
+	}
+	begun, err := s.r.BeginTx(ctx, opts)
 	if err != nil {
 		return c, err
 	}
-	defer tx.Rollback()
+	defer begun.Rollback()
+	tx := &txn{begun, s.r.pg}
 	var upTo int64
 	if err := tx.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = 'change_seq'").Scan(&upTo); err != nil {
 		return c, err
@@ -326,7 +339,7 @@ func contentHash(it *feed.Item) int64 {
 func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err error) {
 	now := time.Now()
 	if o.Error != "" {
-		return 0, s.write(ctx, func(tx *sql.Tx) error {
+		return 0, s.write(ctx, func(tx *txn) error {
 			return mustAffect(tx.ExecContext(ctx, `UPDATE feeds SET last_fetch_at = ?, next_fetch_at = ?, last_error = ?,
 				error_count = error_count + 1 WHERE id = ?`, now.Unix(), o.NextFetchAt.Unix(), o.Error, o.FeedID))
 		})
@@ -346,14 +359,14 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 		for i := range p.Items {
 			it := &p.Items[i]
 			hash := contentHash(it)
-			if k, ok := known[it.GUID]; !ok {
+			if k, ok := known[CleanText(it.GUID)]; !ok {
 				changes = append(changes, change{0, it, hash})
 			} else if k.hash != hash {
 				changes = append(changes, change{k.id, it, hash})
 			}
 		}
 	}
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *txn) error {
 		added = 0
 		var userID int64
 		// The feed may have been deleted while it was being fetched.
@@ -365,7 +378,8 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 		}
 		if o.Result.MovedTo != "" {
 			// Ignored if the user already has a feed at the new address.
-			if _, err := tx.ExecContext(ctx, "UPDATE OR IGNORE feeds SET url = ? WHERE id = ?", o.Result.MovedTo, o.FeedID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE feeds SET url = ? WHERE id = ?
+				AND NOT EXISTS (SELECT 1 FROM feeds x WHERE x.user_id = ? AND x.url = ?)`, o.Result.MovedTo, o.FeedID, userID, o.Result.MovedTo); err != nil {
 				return err
 			}
 		}
@@ -399,17 +413,15 @@ func (s *Store) SaveFetch(ctx context.Context, o FetchOutcome) (added int, err e
 			} else {
 				_, err = tx.ExecContext(ctx, `UPDATE articles SET change_seq = ?, content_hash = ?, url = ?, title = ?, author = ?, excerpt = ?, image_url = ? WHERE id = ?`,
 					seq, c.hash, it.URL, it.Title, it.Author, excerpt, it.ImageURL, id)
-				if err == nil {
-					_, err = tx.ExecContext(ctx, "DELETE FROM article_search WHERE rowid = ?", id)
-				}
 			}
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO article_contents (article_id, html) VALUES (?, ?)", id, it.HTML); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO article_contents (article_id, html) VALUES (?, ?)
+				ON CONFLICT (article_id) DO UPDATE SET html = excluded.html`, id, it.HTML); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO article_search (rowid, title, author, body) VALUES (?, ?, ?, ?)", id, it.Title, it.Author, it.Text); err != nil {
+			if err := indexArticle(ctx, tx, id, c.id != 0, it); err != nil {
 				return err
 			}
 		}
@@ -423,13 +435,18 @@ type known struct{ id, hash int64 }
 func (s *Store) knownArticles(ctx context.Context, feedID int64, items []feed.Item) (map[string]known, error) {
 	guids := make([]string, len(items))
 	for i := range items {
-		guids[i] = items[i].GUID
+		guids[i] = CleanText(items[i].GUID)
 	}
 	list, err := json.Marshal(guids)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.r.QueryContext(ctx, "SELECT guid, id, content_hash FROM articles WHERE feed_id = ? AND guid IN (SELECT value FROM json_each(?))", feedID, string(list))
+	same := "guid IN (" + s.r.textList() + ")"
+	if s.r.pg {
+		same += " AND md5(guid) IN (SELECT md5(value) FROM json_array_elements_text(CAST(? AS JSON)))" // its index
+	}
+	args := []any{feedID, string(list), string(list)}[:2+int(number(s.r.pg))]
+	rows, err := s.r.QueryContext(ctx, "SELECT guid, id, content_hash FROM articles WHERE feed_id = ? AND "+same, args...)
 	if err != nil {
 		return nil, err
 	}

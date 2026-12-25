@@ -510,8 +510,9 @@ components:
           properties: { content: { type: string, description: Sanitised HTML } }
     Backups:
       type: object
-      required: [backups, last_error]
+      required: [backups, last_error, managed]
       properties:
+        managed: { type: boolean, description: "False with Postgres, which DailyRill does not back up" }
         last_error: { type: string, description: Empty when the latest backup passed its integrity check }
         backups:
           type: array

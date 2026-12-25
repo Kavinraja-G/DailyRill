@@ -31,6 +31,8 @@ var vocabulary = func() (words []string) {
 	return words
 }()
 
+var tags = strings.NewReplacer("<p>", "", "</p>", " ", `<a href="https://example.com/`, "", "</a>", "")
+
 func hash(s string) (h uint64) {
 	for _, c := range []byte(s) {
 		h = h*31 + uint64(c)
@@ -58,6 +60,9 @@ func body(r *rand.Rand) string {
 }
 
 func open(dir string) (*sql.DB, error) {
+	if *postgres != "" {
+		return sql.Open("pgx", *postgres)
+	}
 	q := url.Values{"_pragma": {"busy_timeout(60000)", "journal_mode(WAL)", "synchronous(OFF)"}}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", OmitHost: true,
 		Path: filepath.ToSlash(filepath.Join(dir, "dailyrill.db")), RawQuery: q.Encode()}).String())
@@ -124,16 +129,15 @@ func seed(dir string, want int) (total, unread int, err error) {
 		return 0, 0, err
 	}
 
-	r := rand.New(rand.NewPCG(1, 2))
-	bodies := make([]string, 4000)
-	for i := range bodies {
-		bodies[i] = body(r)
-	}
-	tags := strings.NewReplacer("<p>", "", "</p>", " ", `<a href="https://example.com/`, "", "</a>", "")
-
 	add := max(want-have, 0)
-	now := time.Now()
-	step := 365 * 24 * time.Hour / time.Duration(max(add, 1))
+	if *postgres != "" {
+		if err := seedPostgres(db, userID, seq, feedIDs, add); err != nil {
+			return 0, 0, err
+		}
+		err = db.QueryRow(totals).Scan(&total, &unread)
+		return total, unread, err
+	}
+	next := articleMaker(rand.New(rand.NewPCG(1, 2)), feedIDs, add)
 	for done := 0; done < add; {
 		tx, err := db.Begin()
 		if err != nil {
@@ -155,26 +159,15 @@ func seed(dir string, want int) (total, unread int, err error) {
 			return 0, 0, err
 		}
 		for batch := 0; batch < 10_000 && done < add; batch, done = batch+1, done+1 {
-			html := bodies[r.IntN(len(bodies))]
-			// Links are left out of the searchable text, roughly as parsing would.
-			text := tags.Replace(html)
-			title := sentence(r, 8)
-			if r.IntN(2) == 0 {
-				text += " " + commonWord
-			}
-			if done%rareEvery == 7 {
-				text += " " + rareWord
-			}
-			contentHash := r.Int64()
+			a := next(done)
 			var id int64
-			err := article.QueryRow(userID, feedIDs[done%len(feedIDs)], now.Add(-time.Duration(add-done)*step).Unix(),
-				contentHash%5 != 0, seq+1, contentHash, fmt.Sprintf("seed-%d", done), fmt.Sprintf("https://example.com/seed/%d", done),
-				title, "Ada Writer", text[:300]+"…").Scan(&id)
+			err := article.QueryRow(userID, a.feedID, a.published, a.hash%5 != 0, seq+1, a.hash, fmt.Sprintf("seed-%d", done),
+				fmt.Sprintf("https://example.com/seed/%d", done), a.title, "Ada Writer", a.text[:300]+"…").Scan(&id)
 			if err == nil {
-				_, err = content.Exec(id, html)
+				_, err = content.Exec(id, a.html)
 			}
 			if err == nil {
-				_, err = search.Exec(id, title, "Ada Writer", text)
+				_, err = search.Exec(id, a.title, "Ada Writer", a.text)
 			}
 			if err != nil {
 				tx.Rollback()
@@ -195,11 +188,23 @@ func seed(dir string, want int) (total, unread int, err error) {
 	if _, err := db.Exec("UPDATE articles SET is_read = content_hash % 5 != 0 WHERE guid NOT LIKE 'seed-%'"); err != nil {
 		return 0, 0, err
 	}
-	if _, err := db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+	if err := tidy(db); err != nil {
 		return 0, 0, err
 	}
-	err = db.QueryRow("SELECT count(*), count(*) FILTER (WHERE is_read = 0) FROM articles").Scan(&total, &unread)
+	err = db.QueryRow(totals).Scan(&total, &unread)
 	return total, unread, err
+}
+
+const totals = "SELECT count(*), count(*) FILTER (WHERE is_read = 0) FROM articles"
+
+// tidy finishes what the database would otherwise do in the background later.
+func tidy(db *sql.DB) error {
+	query := "PRAGMA wal_checkpoint(TRUNCATE)"
+	if *postgres != "" {
+		query = "VACUUM ANALYZE articles"
+	}
+	_, err := db.Exec(query)
+	return err
 }
 
 // suppressBackup stops the server's daily backup, which would otherwise start a

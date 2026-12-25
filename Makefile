@@ -12,7 +12,7 @@ WEB_DEPS := $(if $(filter 0,$(WEB)),,web/node_modules)
 BENCH_FLAGS ?=
 
 .DEFAULT_GOAL := build
-.PHONY: build web bin run dev test check e2e bench release docker clean help
+.PHONY: build web bin run dev test test-postgres check e2e bench release docker clean help
 
 build: web bin ## Build the web app and bin/dailyrill (default)
 
@@ -41,6 +41,14 @@ test: $(WEB_DEPS) ## Go tests with the race detector, then web tests
 ifneq ($(WEB),0)
 	cd web && npm run test
 endif
+
+PG_IMAGE ?= postgres:18-alpine
+test-postgres: ## The database and API tests again, on Postgres in a container
+	@docker run -d --rm --name dailyrill-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55433:5432 --tmpfs /var/lib/postgresql \
+		$(PG_IMAGE) -c fsync=off -c max_connections=300 >/dev/null
+	@trap 'docker stop dailyrill-test-pg >/dev/null' EXIT; \
+	until docker exec dailyrill-test-pg pg_isready -q -h 127.0.0.1; do sleep 0.3; done; \
+	DAILYRILL_TEST_POSTGRES='postgres://postgres:test@127.0.0.1:55433/postgres?sslmode=disable' go test -count=1 ./internal/store ./internal/api
 
 check: $(WEB_DEPS) ## gofmt, go vet and the web type check
 	@unformatted=$$(gofmt -l cmd internal bench web/*.go); \

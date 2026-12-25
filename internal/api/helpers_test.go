@@ -18,6 +18,7 @@ import (
 	"github.com/Kavinraja-G/DailyRill/internal/config"
 	"github.com/Kavinraja-G/DailyRill/internal/events"
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
+	"github.com/Kavinraja-G/DailyRill/internal/pgtest"
 	"github.com/Kavinraja-G/DailyRill/internal/scheduler"
 	"github.com/Kavinraja-G/DailyRill/internal/store"
 )
@@ -43,7 +44,11 @@ type env struct {
 
 func newEnv(t *testing.T, configure ...func(*Deps)) *env {
 	t.Helper()
-	st, err := store.Open(ctx, t.TempDir())
+	open := func() (*store.Store, error) { return store.Open(ctx, t.TempDir()) }
+	if address := pgtest.URL(t); address != "" {
+		open = func() (*store.Store, error) { return store.OpenPostgres(ctx, address) }
+	}
+	st, err := open()
 	if err != nil {
 		t.Fatal(err)
 	}

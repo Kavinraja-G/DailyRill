@@ -1,6 +1,6 @@
 # Architecture
 
-DailyRill is one Go program. It serves the web app and an HTTP API, fetches feeds in the background, and keeps everything in one SQLite database.
+DailyRill is one Go program. It serves the web app and an HTTP API, fetches feeds in the background, and keeps everything in one database: SQLite, or Postgres if you prefer.
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ flowchart LR
     events -->|live updates| api
     api --> auth[internal/auth]
   end
-  store --> db[(SQLite)]
+  store --> db[(SQLite or Postgres)]
   feed --> sites[Websites]
   auth --> idp[OIDC provider]
 ```
@@ -32,6 +32,7 @@ flowchart LR
 | `internal/feed` | Download, parse and sanitise one feed; find a site's feeds and icon | The database |
 | `internal/auth` | Password hashing, tokens, login throttling, the OIDC exchange | HTTP handlers, the database |
 | `internal/events` | Tells other parts what happened | Who listens |
+| `internal/pgtest` | Lets tests run on Postgres | |
 | `internal/opml` | Reads and writes OPML | |
 | `internal/xmlclean` | Repairs common faults in XML files, for feeds and OPML | |
 | `web` | The Svelte app, embedded into the program | |
@@ -81,7 +82,7 @@ Lists of any length stay fast because only visible rows exist on the page. Row h
 | A desktop or mobile app | Wrap the web app, and give `platform.ts` native versions. Accept a token beside the cookie in `currentUser` (`internal/api/account.go`); sessions are already plain tokens. |
 | Another client API, such as Google Reader | Add a package beside `internal/api` that calls the same store methods |
 | Webhooks or plugins | Subscribe to `internal/events`. It only sends events per user today; add a way to subscribe to all |
-| Postgres | Turn `store.Store`'s methods into an interface and add a second implementation. Search and backups need their own version |
+| Several servers on one Postgres | Share what is in memory today: login throttling, pending OIDC logins, events, and which feeds are being fetched. Then allow parallel writes; `write` in `internal/store/store.go` relies on there being one |
 | Another way to log in | Verify the person, then call `startSession`, as the password and OIDC handlers do |
 
 We add an interface when a second implementation arrives, not before.

@@ -16,6 +16,7 @@ import (
 type Config struct {
 	Listen         string
 	DataDir        string
+	DatabaseURL    string   // Postgres; empty means SQLite in DataDir
 	BaseURL        *url.URL // nil when not set
 	Workers        int
 	AllowPrivate   []netip.Prefix
@@ -32,6 +33,7 @@ func Load() (*Config, error) {
 	c := &Config{
 		Listen:         e.str("LISTEN", ":8080"),
 		DataDir:        e.str("DATA_DIR", "data"),
+		DatabaseURL:    strings.TrimSpace(e.secret("DATABASE_URL")),
 		Workers:        e.num("WORKERS", 8, 1, 64),
 		AllowPrivate:   e.prefixes("ALLOW_PRIVATE_NETWORKS"),
 		TrustedProxies: e.prefixes("TRUSTED_PROXIES"),
@@ -47,6 +49,9 @@ func Load() (*Config, error) {
 		} else {
 			c.BaseURL = &url.URL{Scheme: u.Scheme, Host: u.Host}
 		}
+	}
+	if c.DatabaseURL != "" && !strings.HasPrefix(c.DatabaseURL, "postgres://") && !strings.HasPrefix(c.DatabaseURL, "postgresql://") {
+		e.fail("DATABASE_URL", "must look like postgres://user:password@host/database")
 	}
 	if (c.AdminUsername == "") != (c.AdminPassword == "") {
 		e.fail("ADMIN_USERNAME", "and DAILYRILL_ADMIN_PASSWORD must be set together")

@@ -87,9 +87,16 @@ func TestResponseShapes(t *testing.T) {
 	if body := e.call(token, "GET", "/opml", "", 200); !strings.Contains(body, `text="Mine"`) || !strings.Contains(body, "https://a.example/") {
 		t.Error("export:", body)
 	}
-	backups := fields(t, "create backup", e.call(token, "POST", "/admin/backups", "", 201), "backups last_error")
-	fields(t, "backup", first(t, backups["backups"]), "name size created_at")
-	fields(t, "backups", e.call(token, "GET", "/admin/backups", "", 200), "backups last_error")
+	backups := fields(t, "backups", e.call(token, "GET", "/admin/backups", "", 200), "backups last_error managed")
+	if string(backups["managed"]) != fmt.Sprint(!e.d.Store.OnPostgres()) {
+		t.Errorf("managed is %s", backups["managed"])
+	}
+	if e.d.Store.OnPostgres() {
+		e.call(token, "POST", "/admin/backups", "", 409)
+	} else {
+		backups = fields(t, "create backup", e.call(token, "POST", "/admin/backups", "", 201), "backups last_error managed")
+		fields(t, "backup", first(t, backups["backups"]), "name size created_at")
+	}
 
 	e.call(token, "POST", fmt.Sprintf("/feeds/%d/refresh", feedID), "", 202)
 	e.call(token, "DELETE", fmt.Sprintf("/feeds/%d", feedID), "", 204)

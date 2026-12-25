@@ -1,6 +1,6 @@
 # Data model
 
-The schema is in [`internal/store/migrations`](../internal/store/migrations). All times are Unix seconds in UTC.
+The schema is in [`internal/store/migrations`](../internal/store/migrations), once for SQLite and once for Postgres. The tables and columns are the same. All times are Unix seconds in UTC, and truth values are 0 or 1.
 
 ```mermaid
 erDiagram
@@ -22,11 +22,13 @@ erDiagram
 
 **Article text is in its own table.** Marking an article read rewrites its row in `articles`. If the text were in that row, "mark all read" would rewrite all of it.
 
-**The search index stores no text.** `article_search` is a contentless FTS5 table whose `rowid` is the article's id. A trigger removes entries when articles are deleted.
+**The search index stores no text.** In SQLite, `article_search` is a contentless FTS5 table whose `rowid` is the article's id, and a trigger removes entries when articles are deleted. In Postgres it is a table with a `tsvector`.
+
+**DailyRill splits text into words itself,** in `internal/store/search.go`. It ignores case and accents. Both databases therefore find the same articles, and Postgres needs no extension.
 
 **Icons are stored here, not linked.** `feeds.icon` is a short hash of the picture and part of its address, so browsers can keep an icon for good and still notice a new one. `feed_icons` holds the picture itself.
 
-**Search results are ordered by arrival.** The index can produce that order while reading. Sorting by date would mean loading every match of a common word first.
+**Search results are ordered by arrival.** SQLite's index can produce that order while reading; sorting by date would mean loading every match of a common word first. Postgres looks through the newest 5,000 articles, and turns to the word index if that does not fill the page.
 
 **`change_seq` drives syncing.** Each write that touches articles takes the next number from `meta` and stamps the changed rows. `GET /changes` returns everything after a given number, and `deleted_feeds` remembers what is gone. A client that applies all pages ends up with exactly the server's state.
 
@@ -44,4 +46,4 @@ A folder list takes one page from each of its feeds and merges them. Its cost de
 
 ## Changing the schema
 
-Add `NNNN_name.sql` with the next number. Never edit a migration that has been released. On start-up, DailyRill backs up the database, then applies each new file in its own transaction. `PRAGMA user_version` holds the current number. An older program refuses to open a newer database.
+Add `NNNN_name.sql` with the next number to both folders. Never edit a migration that has been released. On start-up, DailyRill backs up a SQLite database, then applies each new file in its own transaction. `PRAGMA user_version`, or the table `schema_version` in Postgres, holds the current number. An older program refuses to open a newer database.

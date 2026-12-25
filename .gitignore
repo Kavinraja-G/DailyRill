@@ -53,3 +53,7 @@ go.work.sum
 
 # Local data
 /data/
+
+# Passwords for compose.postgres.yaml
+/postgres_password.txt
+/database_url.txt

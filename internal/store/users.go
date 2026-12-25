@@ -41,7 +41,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 }
 
 func (s *Store) UserByName(ctx context.Context, name string) (User, error) {
-	return scanUser(s.r.QueryRowContext(ctx, "SELECT "+userCols+" FROM users u WHERE u.username = ?", name))
+	return scanUser(s.r.QueryRowContext(ctx, "SELECT "+userCols+" FROM users u WHERE lower(u.username) = lower(?)", name))
 }
 
 func (s *Store) UserByIdentity(ctx context.Context, issuer, subject string) (User, error) {
@@ -49,7 +49,7 @@ func (s *Store) UserByIdentity(ctx context.Context, issuer, subject string) (Use
 		" FROM users u JOIN identities x ON x.user_id = u.id WHERE x.issuer = ? AND x.subject = ?", issuer, subject))
 }
 
-func insertUser(ctx context.Context, tx *sql.Tx, name, hash string, admin bool) (User, error) {
+func insertUser(ctx context.Context, tx *txn, name, hash string, admin bool) (User, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx,
 		"INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?) RETURNING id",
@@ -61,13 +61,13 @@ func insertUser(ctx context.Context, tx *sql.Tx, name, hash string, admin bool) 
 }
 
 func (s *Store) CreateUser(ctx context.Context, name, hash string, admin bool) (u User, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error { u, err = insertUser(ctx, tx, name, hash, admin); return err })
+	err = s.write(ctx, func(tx *txn) error { u, err = insertUser(ctx, tx, name, hash, admin); return err })
 	return u, err
 }
 
 // CreateFirstAdmin fails with ErrConflict once any user exists.
 func (s *Store) CreateFirstAdmin(ctx context.Context, name, hash string) (u User, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *txn) error {
 		var has bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&has); err != nil {
 			return err
@@ -85,11 +85,11 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, name, hash string) (u User
 // the name is taken it appends a number: a matching name never grants access
 // to an existing account.
 func (s *Store) CreateUserWithIdentity(ctx context.Context, name, issuer, subject string) (u User, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *txn) error {
 		candidate := name
 		for i := 2; ; i++ {
 			var taken bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?)", candidate).Scan(&taken); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(?))", candidate).Scan(&taken); err != nil {
 				return err
 			}
 			if !taken {
@@ -106,7 +106,7 @@ func (s *Store) CreateUserWithIdentity(ctx context.Context, name, issuer, subjec
 	return u, err
 }
 
-func linkIdentity(ctx context.Context, tx *sql.Tx, userID int64, issuer, subject string) error {
+func linkIdentity(ctx context.Context, tx *txn, userID int64, issuer, subject string) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO identities (issuer, subject, user_id) VALUES (?, ?, ?)", issuer, subject, userID)
 	return err
 }
@@ -114,7 +114,7 @@ func linkIdentity(ctx context.Context, tx *sql.Tx, userID int64, issuer, subject
 // LinkIdentity connects an OIDC identity to a user. Linking the same pair twice
 // is fine; an identity that belongs to someone else gives ErrConflict.
 func (s *Store) LinkIdentity(ctx context.Context, userID int64, issuer, subject string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *txn) error {
 		var owner int64
 		err := tx.QueryRowContext(ctx, "SELECT user_id FROM identities WHERE issuer = ? AND subject = ?", issuer, subject).Scan(&owner)
 		switch {
@@ -139,7 +139,7 @@ type UserUpdate struct {
 // UpdateUser logs the user out everywhere when the password changes or the
 // account is disabled.
 func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *txn) error {
 		_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = COALESCE(?, password_hash),
 			is_admin = COALESCE(?, is_admin), disabled = COALESCE(?, disabled) WHERE id = ?`,
 			up.PasswordHash, up.IsAdmin, up.Disabled, id)
@@ -147,7 +147,7 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User
 			return err
 		}
 		if up.PasswordHash != nil || (up.Disabled != nil && *up.Disabled) {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?", id, up.KeepSession); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash IS DISTINCT FROM ?", id, up.KeepSession); err != nil {
 				return err
 			}
 		}
@@ -162,7 +162,7 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User
 	return u, err
 }
 
-func requireAdmin(ctx context.Context, tx *sql.Tx) error {
+func requireAdmin(ctx context.Context, tx *txn) error {
 	var ok bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0)").Scan(&ok)
 	if err == nil && !ok {
@@ -172,7 +172,7 @@ func requireAdmin(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *txn) error {
 		// Folders reference each other without a cascade, so clear them in order.
 		for _, q := range []string{
 			"DELETE FROM feeds WHERE user_id = ?",
@@ -192,7 +192,7 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 
 func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID int64, ttl time.Duration) error {
 	now := time.Now()
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *txn) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", now.Unix()); err != nil {
 			return err
 		}
@@ -209,7 +209,7 @@ func (s *Store) SessionUser(ctx context.Context, tokenHash []byte) (User, error)
 }
 
 func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	return s.write(ctx, func(tx *txn) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash)
 		return err
 	})

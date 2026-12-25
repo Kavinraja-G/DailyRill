@@ -20,7 +20,7 @@ import (
 
 func TestBackupDuringWrites(t *testing.T) {
 	t.Parallel()
-	s := open(t)
+	s := openDir(t, t.TempDir())
 	u := newUser(t, s, "ann", true)
 	f := newFeed(t, s, u.ID, "https://a.example/", nil)
 	stop := make(chan struct{})
@@ -61,7 +61,7 @@ func TestBackupDuringWrites(t *testing.T) {
 
 func TestBackupRetention(t *testing.T) {
 	t.Parallel()
-	s := open(t)
+	s := openDir(t, t.TempDir())
 	newUser(t, s, "ann", true)
 	check(t, os.MkdirAll(s.backupDir(), 0o700))
 	for i := range 10 {
@@ -167,7 +167,7 @@ func TestRestore(t *testing.T) {
 // backup keeps that log, and restoring the kept copy must bring the changes back.
 func TestRestoreUndoAfterCrash(t *testing.T) {
 	t.Parallel()
-	s := open(t)
+	s := openDir(t, t.TempDir())
 	newUser(t, s, "ann", true)
 	backup, err := s.Backup(ctx)
 	check(t, err)

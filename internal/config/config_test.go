@@ -57,6 +57,8 @@ func TestLoad(t *testing.T) {
 			}},
 		{name: "admin from file", env: map[string]string{"ADMIN_USERNAME": "root", "ADMIN_PASSWORD_FILE": secret},
 			ok: func(c *Config) bool { return c.AdminPassword == "from a file " }},
+		{name: "database", env: map[string]string{"DATABASE_URL": "postgresql://u:p@h/d"}, ok: func(c *Config) bool { return c.DatabaseURL == "postgresql://u:p@h/d" }},
+		{name: "other database", env: map[string]string{"DATABASE_URL": "mysql://u:p@h/d"}, err: "DATABASE_URL"},
 		{name: "workers low", env: map[string]string{"WORKERS": "0"}, err: "WORKERS"},
 		{name: "workers high", env: map[string]string{"WORKERS": "65"}, err: "WORKERS"},
 		{name: "workers text", env: map[string]string{"WORKERS": "many"}, err: "WORKERS"},

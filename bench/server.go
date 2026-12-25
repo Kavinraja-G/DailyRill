@@ -48,7 +48,7 @@ func start(binary, dir string) (*server, error) {
 		}
 	}
 	s.cmd.Env = append(s.cmd.Env, "DAILYRILL_DATA_DIR="+dir, "DAILYRILL_LISTEN="+address,
-		"DAILYRILL_ALLOW_PRIVATE_NETWORKS=127.0.0.0/8")
+		"DAILYRILL_ALLOW_PRIVATE_NETWORKS=127.0.0.0/8", "DAILYRILL_DATABASE_URL="+*postgres)
 	s.cmd.Stderr = &s.logs
 	if err := s.cmd.Start(); err != nil {
 		return nil, err
