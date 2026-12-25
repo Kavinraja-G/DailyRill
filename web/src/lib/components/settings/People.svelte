@@ -14,6 +14,8 @@
 	let users = $state<User[]>([]);
 	let deleting = $state<User | null>(null);
 	let helping = $state<User | null>(null);
+	let disconnecting = $state<User | null>(null);
+	const provider = $derived(session.status?.oidc?.name);
 	/** The account whose password is being set, or 'new' to create one. */
 	let editing = $state<User | 'new' | null>(null);
 	let name = $state('');
@@ -57,11 +59,12 @@
 	const actions = (u: User): MenuItem[] => [
 		{ label: 'Set new password', onselect: () => open(u) },
 		...(u.two_factor ? [{ label: 'Turn off two-factor login', onselect: () => (helping = u) }] : []),
+		...(u.oidc_linked && provider && session.status?.password_login ? [{ label: `Disconnect ${provider}`, onselect: () => (disconnecting = u) }] : []),
 		{ label: u.is_admin ? 'Remove admin' : 'Make admin', onselect: () => update(u, { is_admin: !u.is_admin }) },
 		{ label: u.disabled ? 'Turn account on' : 'Turn account off', onselect: () => update(u, { disabled: !u.disabled }) },
 		{ label: 'Delete account', danger: true, onselect: () => (deleting = u) }
 	];
-	const role = (u: User) => [u.is_admin && 'Admin', u.two_factor && 'two-factor login', u.disabled && 'Turned off', u.id === session.user?.id && 'you'].filter(Boolean).join(', ');
+	const role = (u: User) => [u.is_admin && 'Admin', u.two_factor && 'two-factor login', u.oidc_linked && provider, u.disabled && 'Turned off', u.id === session.user?.id && 'you'].filter(Boolean).join(', ');
 </script>
 
 <Section title="People">
@@ -109,6 +112,19 @@
 			await load();
 		}}
 		onclose={() => (helping = null)}
+	/>
+{/if}
+{#if disconnecting}
+	{const u = $derived(disconnecting)}
+	<Confirm
+		title="Disconnect {provider} for {u.username}?"
+		message="They then log in with their password, and are logged out everywhere. They can connect it again themselves."
+		action="Disconnect"
+		onconfirm={async () => {
+			await api.updateUser(u.id, { oidc_linked: false });
+			await load();
+		}}
+		onclose={() => (disconnecting = null)}
 	/>
 {/if}
 {#if deleting}

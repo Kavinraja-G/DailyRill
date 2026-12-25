@@ -113,7 +113,7 @@ func TestRoutesAndAccess(t *testing.T) {
 			recent++
 		}
 	}
-	if recent != 12 {
+	if recent != 13 {
 		t.Errorf("%d routes want a recent login", recent)
 	}
 }

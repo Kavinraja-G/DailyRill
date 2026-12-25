@@ -118,13 +118,20 @@ func linkIdentity(ctx context.Context, tx *txn, userID int64, issuer, subject st
 }
 
 // LinkIdentity connects an OIDC identity to a user. Linking the same pair twice
-// is fine; an identity that belongs to someone else gives ErrConflict.
+// is fine. It gives ErrConflict if the identity belongs to someone else, or if the
+// user has another one: nobody would notice a second way into their account.
 func (s *Store) LinkIdentity(ctx context.Context, userID int64, issuer, subject string) error {
 	return s.write(ctx, func(tx *txn) error {
 		var owner int64
 		err := tx.QueryRowContext(ctx, "SELECT user_id FROM identities WHERE issuer = ? AND subject = ?", issuer, subject).Scan(&owner)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
+			var other bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM identities WHERE user_id = ?)", userID).Scan(&other); err != nil {
+				return err
+			} else if other {
+				return ErrConflict
+			}
 			return linkIdentity(ctx, tx, userID, issuer, subject)
 		case err != nil:
 			return err
@@ -142,10 +149,14 @@ type UserUpdate struct {
 	KeepSession  []byte // token hash that survives a password change
 	// NoTwoFactor removes app, passkeys and recovery codes, for someone who lost them.
 	NoTwoFactor bool
+	// NoProvider removes the login at the OIDC provider. It needs a password.
+	NoProvider bool
 }
 
+var ErrNoPassword = errors.New("the account has no password, so the login provider is the only way in")
+
 // UpdateUser logs the user out everywhere when the password changes, the second
-// factor is removed, or the account is disabled.
+// factor or the login at a provider is removed, or the account is disabled.
 func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User, err error) {
 	err = s.write(ctx, func(tx *txn) error {
 		_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = COALESCE(?, password_hash),
@@ -161,7 +172,18 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User
 				}
 			}
 		}
-		if up.PasswordHash != nil || up.NoTwoFactor || (up.Disabled != nil && *up.Disabled) {
+		if up.NoProvider {
+			var hash string
+			if err := tx.QueryRowContext(ctx, "SELECT password_hash FROM users WHERE id = ?", id).Scan(&hash); err != nil {
+				return err
+			} else if hash == "" {
+				return ErrNoPassword
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM identities WHERE user_id = ?", id); err != nil {
+				return err
+			}
+		}
+		if up.PasswordHash != nil || up.NoTwoFactor || up.NoProvider || (up.Disabled != nil && *up.Disabled) {
 			if err := endLogins(ctx, tx, id, up.KeepSession); err != nil {
 				return err
 			}

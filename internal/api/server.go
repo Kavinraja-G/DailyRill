@@ -119,6 +119,7 @@ func build(d Deps) (http.Handler, *server) {
 	user("GET /me/security", s.security)
 	user("PUT /me/password", s.changePassword, fresh)
 	user("POST /me/oidc", s.linkOIDC, fresh)
+	user("DELETE /me/oidc", s.unlinkOIDC, fresh)
 	user("POST /me/app", s.startApp, fresh)
 	user("POST /me/app/confirm", s.confirmApp, fresh)
 	user("DELETE /me/app", s.removeApp, fresh)

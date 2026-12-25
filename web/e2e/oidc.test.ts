@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, setUp, test as base } from './server';
+import { expect, PASSWORD, setUp, test as base, USER } from './server';
 import { anHourLater, ownAddress } from './security';
 
 /** A login provider that lets everyone in as the same person, and remembers what it was asked. */
@@ -80,4 +80,49 @@ test('connect a login provider, log in with it, and confirm with it', async ({ p
 	expect(provider.asked.at(-1)!.get('prompt')).toBe('login');
 	await add();
 	await expect(page.getByText('Created guest')).toBeVisible();
+});
+
+test('a login provider can be disconnected again', async ({ page }) => {
+	await setUp(page);
+	await page.goto('/?settings=account');
+	await page.getByRole('button', { name: 'Connect Homelab' }).click();
+	await page.getByRole('button', { name: 'Disconnect Homelab' }).click();
+	await page.getByRole('dialog', { name: 'Disconnect Homelab?' }).getByRole('button', { name: 'Disconnect' }).click();
+	await expect(page.getByRole('button', { name: 'Connect Homelab', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Log out' }).click();
+	await page.getByRole('link', { name: 'Log in with Homelab' }).click();
+	await expect(page.getByRole('alert')).toContainText('You have no account here yet');
+	await page.getByLabel('Username').fill(USER);
+	await page.getByLabel('Password').fill(PASSWORD);
+	await page.getByRole('button', { name: 'Log in', exact: true }).click();
+	await expect(page.getByText('Follow your first site')).toBeVisible();
+});
+
+test('an admin can disconnect the login provider of someone else', async ({ page, browser, server }) => {
+	await setUp(page);
+	await page.goto('/?settings=people');
+	await page.getByRole('button', { name: 'Add someone' }).click();
+	await page.getByLabel('Username').fill('guest');
+	await page.getByRole('dialog', { name: 'Add someone' }).getByLabel('Password').fill('first long password');
+	await page.getByRole('button', { name: 'Create account' }).click();
+	await expect(page.getByText('Created guest')).toBeVisible();
+
+	const guest = await (await browser.newContext({ baseURL: server })).newPage();
+	await guest.goto('/login');
+	await guest.getByLabel('Username').fill('guest');
+	await guest.getByLabel('Password').fill('first long password');
+	await guest.getByRole('button', { name: 'Log in', exact: true }).click();
+	await expect(guest.getByText('Follow your first site')).toBeVisible();
+	await guest.goto('/?settings=account');
+	await guest.getByRole('button', { name: 'Connect Homelab' }).click();
+	await expect(guest.getByRole('button', { name: 'Disconnect Homelab' })).toBeVisible();
+
+	await page.reload();
+	await expect(page.getByText('Homelab', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Options for guest' }).click();
+	await page.getByRole('menuitem', { name: 'Disconnect Homelab' }).click();
+	await page.getByRole('dialog', { name: 'Disconnect Homelab for guest?' }).getByRole('button', { name: 'Disconnect' }).click();
+	await expect(page.getByText('Homelab', { exact: true })).toBeHidden();
+	await guest.reload();
+	await expect(guest).toHaveURL(/\/login$/);
 });

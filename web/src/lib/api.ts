@@ -86,6 +86,7 @@ export const api = {
 	oidcURL: (again = false) => `${base()}/auth/oidc/start${again ? '?again=1' : ''}`,
 	linkOIDC: async () => (await sure(() => client.POST('/me/oidc'))).url,
 	me: () => ok(client.GET('/me')),
+	unlinkOIDC: () => sure<void>(() => client.DELETE('/me/oidc')),
 	security: () => ok(client.GET('/me/security')),
 	changePassword: (new_password: string) => sure<void>(() => client.PUT('/me/password', { body: { new_password } })),
 	startApp: () => sure(() => client.POST('/me/app')),
@@ -153,7 +154,7 @@ export const api = {
 	users: async () => (await ok(client.GET('/users'))).users,
 	createUser: (username: string, password: string, is_admin: boolean) =>
 		sure(() => client.POST('/users', { body: { username, password, is_admin } })),
-	updateUser: (user: number, body: { password?: string; is_admin?: boolean; disabled?: boolean; two_factor?: false }) =>
+	updateUser: (user: number, body: { password?: string; is_admin?: boolean; disabled?: boolean; two_factor?: false; oidc_linked?: false }) =>
 		sure(() => client.PATCH('/users/{id}', { ...id(user), body })),
 	deleteUser: (user: number) => sure<void>(() => client.DELETE('/users/{id}', id(user))),
 	backups: () => ok(client.GET('/admin/backups')),

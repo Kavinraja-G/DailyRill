@@ -109,7 +109,17 @@ dailyrill reset-password <username>           # new password, account turned on 
 dailyrill reset-password -admin <username>    # also makes it an admin
 ```
 
-This also turns off two-factor login for the account. If password login is off, set `DAILYRILL_PASSWORD_LOGIN=true` and restart.
+This also turns off two-factor login for the account and disconnects its login provider, so it closes every other way in. If password login is off, set `DAILYRILL_PASSWORD_LOGIN=true` and restart.
+
+## Someone else was in an account
+
+Changing the password is not enough, because whoever was in there may have added another way in. The owner of the account does this, in this order:
+
+1. **Settings > Security:** change the password. This logs out all other devices.
+2. On the same page, remove passkeys that are not yours. If you use an authenticator app, set it up again. Then make new recovery codes.
+3. **Settings > Account:** if a login provider is connected and that was not you, disconnect it.
+
+If they cannot get in any more, an admin sets a new password under **Settings > People**, and there also turns off two-factor login and disconnects the login provider. `dailyrill reset-password` does all of that at once. If it was an admin's account, look for people you do not know as well.
 
 ## Two-factor login
 

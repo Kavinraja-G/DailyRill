@@ -230,12 +230,29 @@ func (s *server) linkOIDC(w http.ResponseWriter, r *http.Request, u store.User) 
 	if s.OIDC == nil {
 		return store.ErrNotFound
 	}
+	if u.OIDCLinked {
+		return &apiError{http.StatusConflict, "already_connected", "Your account is connected already. Disconnect it first."}
+	}
 	target, err := s.startOIDC(w, r, u.ID, false)
 	if err != nil {
 		return err
 	}
 	return writeJSON(w, http.StatusOK, map[string]string{"url": target})
 }
+
+func (s *server) unlinkOIDC(w http.ResponseWriter, r *http.Request, u store.User) error {
+	if !s.Config.PasswordLogin {
+		return errOnlyProvider
+	}
+	_, err := s.Store.UpdateUser(r.Context(), u.ID, store.UserUpdate{NoProvider: true, KeepSession: tokenHash(r)})
+	if errors.Is(err, store.ErrNoPassword) {
+		return &apiError{http.StatusConflict, "no_password", "Set a password first, under Settings > Security. Otherwise you could not log in any more."}
+	}
+	return done(w, err)
+}
+
+// errOnlyProvider keeps people from being locked out.
+var errOnlyProvider = &apiError{http.StatusConflict, "password_login_off", "Password login is turned off on this server, so the login provider is the only way in."}
 
 func loginFailed(w http.ResponseWriter, r *http.Request, code string) {
 	http.Redirect(w, r, "/login?error="+url.QueryEscape(code), http.StatusSeeOther)
@@ -397,6 +414,8 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request, me store.Use
 		Disabled *bool   `json:"disabled"`
 		// TwoFactor can only be turned off, for someone who lost their phone.
 		TwoFactor *bool `json:"two_factor"`
+		// OIDCLinked can only be turned off as well, for someone whose account was broken into.
+		OIDCLinked *bool `json:"oidc_linked"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
@@ -407,6 +426,15 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request, me store.Use
 			return badRequest("Everyone turns two-factor login on for themselves. Change your own under Settings > Security.")
 		}
 		up.NoTwoFactor = true
+	}
+	if in.OIDCLinked != nil {
+		if *in.OIDCLinked || id == me.ID {
+			return badRequest("Everyone connects a login provider for themselves. Change your own under Settings > Account.")
+		}
+		if !s.Config.PasswordLogin {
+			return errOnlyProvider
+		}
+		up.NoProvider = true
 	}
 	if in.Password != nil {
 		if id == me.ID {
@@ -423,7 +451,9 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request, me store.Use
 		up.PasswordHash = &hash
 	}
 	u, err := s.Store.UpdateUser(r.Context(), id, up)
-	if err != nil {
+	if errors.Is(err, store.ErrNoPassword) {
+		return &apiError{http.StatusConflict, "no_password", "Set a password for this account first. Otherwise nobody could log in to it any more."}
+	} else if err != nil {
 		return err
 	}
 	return writeJSON(w, http.StatusOK, u)
