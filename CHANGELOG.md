@@ -28,11 +28,18 @@ The first release.
 - Import and export of feeds and folders as OPML
 - Export of everything as one file in a documented format, which any DailyRill can import
 
+### Logging in
+
+- With a password, a passkey or single sign-on (OIDC)
+- Two-factor login with an authenticator app or passkeys, for everyone who wants it. Recovery codes help if a phone is lost, and so can an admin
+- See where you are logged in, and log out other devices
+- Changes to how accounts are protected want a login from the last 10 minutes
+
 ### Running a server
 
 - One program for Linux, macOS and Windows, or a container for x86 and ARM
 - SQLite inside, or Postgres 15 and newer
-- Several people on one server, each with their own feeds. Login with a password or single sign-on (OIDC)
+- Several people on one server, each with their own feeds
 - Checked backups on a schedule you choose, for SQLite
 - Manifests for Kubernetes. With Postgres, several copies can run side by side, and updates cause no interruption
 - An HTTP API for other apps, described with OpenAPI

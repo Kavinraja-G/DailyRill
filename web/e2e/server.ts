@@ -71,7 +71,7 @@ export const test = base.extend<{ site: Site; data: string; env: Record<string, 
 				if (m) ok(m[1]);
 			});
 		});
-		await use('http://' + address);
+		await use(env.DAILYRILL_BASE_URL ?? 'http://' + address);
 		child.removeAllListeners('exit');
 		const gone = new Promise((ok) => child.on('exit', ok));
 		child.kill();

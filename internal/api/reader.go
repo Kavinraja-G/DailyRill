@@ -416,7 +416,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request, u store.User) er
 		case <-r.Context().Done():
 			return nil
 		case <-beat.C:
-			if _, err := s.currentUser(r); err != nil {
+			if _, _, err := s.currentUser(r); err != nil {
 				return nil // logged out meanwhile
 			}
 			io.WriteString(w, ": still here\n\n")

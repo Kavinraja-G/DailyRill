@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -65,7 +66,13 @@ func TestResetPassword(t *testing.T) {
 		{args: []string{"bob"}, input: "long enough password\r\n"},
 		{args: []string{"-admin", "BOB"}, input: "another long password", admin: true},
 	} {
-		if err := st.CreateSession(ctx, []byte("s"+c.input), bob.ID, time.Hour); err != nil {
+		if err := st.CreateSession(ctx, store.NewSession{TokenHash: []byte("s" + c.input), UserID: bob.ID, TTL: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddApp(ctx, bob.ID, "locked", 1, []string{"code"}, []byte("s"+c.input)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddPasskey(ctx, bob.ID, store.Passkey{CredentialID: []byte("id"), Credential: "{}"}, nil, nil); err != nil && !errors.Is(err, store.ErrConflict) {
 			t.Fatal(err)
 		}
 		stdin(t, c.input)
@@ -75,18 +82,62 @@ func TestResetPassword(t *testing.T) {
 			t.Fatal(uerr)
 		}
 		if c.fails != "" {
-			if err == nil || !strings.Contains(err.Error(), c.fails) || !u.Disabled || u.PasswordHash != "old" {
+			if err == nil || !strings.Contains(err.Error(), c.fails) || !u.Disabled || u.PasswordHash != "old" || !u.TwoFactor {
 				t.Errorf("%v: %v, %+v", c.args, err, u)
 			}
 			continue
 		}
 		ok, verr := auth.VerifyPassword(ctx, u.PasswordHash, strings.TrimRight(c.input, "\r\n"))
-		if err != nil || verr != nil || !ok || u.Disabled || u.IsAdmin != c.admin {
+		if err != nil || verr != nil || !ok || u.Disabled || u.TwoFactor || u.IsAdmin != c.admin {
 			t.Errorf("%v: %v, %v, %+v", c.args, err, verr, u)
 		}
-		if _, err := st.SessionUser(ctx, []byte("s"+c.input)); err == nil {
+		if _, _, err := st.SessionUser(ctx, []byte("s"+c.input)); err == nil {
 			t.Error("an old session survived")
 		}
+	}
+}
+
+func TestSecretKey(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	st, err := store.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	u, err := st.CreateUser(ctx, "root", "x", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(setting string) (*auth.SecretKey, string) {
+		t.Helper()
+		var log bytes.Buffer
+		key, err := secretKey(ctx, &config.Config{DataDir: dir, SecretKey: setting}, st, slog.New(slog.NewTextHandler(&log, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key, log.String()
+	}
+	key, log := load("")
+	if key == nil || log != "" {
+		t.Fatal("no key was made:", log)
+	}
+	locked := key.LockApp([]byte("secret"), u.ID)
+	if _, err := st.AddApp(ctx, u.ID, locked, 1, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	again, log := load("")
+	if got, err := again.UnlockApp(locked, u.ID); err != nil || string(got) != "secret" || log != "" {
+		t.Errorf("after a restart: %q %v %s", got, err, log)
+	}
+	if _, log := load(strings.Repeat("another", 6)); !strings.Contains(log, "MISSING OR WRONG") {
+		t.Error("nobody is told about a wrong key:", log)
+	}
+	if b, err := st.Backup(ctx); err != nil {
+		t.Error(b, err)
+	}
+	if found, _ := filepath.Glob(dir + "/backups/*key*"); len(found) != 0 {
+		t.Error("the key is among the backups:", found)
 	}
 }
 

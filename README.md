@@ -9,7 +9,7 @@ A fast, self-hosted feed reader. One small program, one data folder, and your ow
 - **Easy to move to.** Follows RSS, Atom and JSON feeds, finds the feed of a website for you, and imports and exports OPML with nested folders. From FreshRSS, it [brings along](docs/operations.md#moving-from-freshrss) your articles, stars and read marks too.
 - **Your data is yours.** Export everything as one file in a [simple, documented format](docs/export-format.md), and import it into any other DailyRill.
 - **Careful with your data.** Crash-safe writes and a checked backup every day.
-- **For one person or several.** Password or single sign-on (OIDC) login. Everyone has their own feeds.
+- **For one person or several.** Log in with a password, a passkey or single sign-on (OIDC), and add two-factor login if you like. Everyone has their own feeds.
 
 > [!WARNING]
 > DailyRill is under active development and has not had a stable release yet.

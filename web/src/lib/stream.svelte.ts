@@ -1,5 +1,6 @@
 import { api, type Article, type ArticleFilter } from './api';
 import { library } from './library.svelte';
+import { plural } from './text';
 import { toasts } from './toast.svelte';
 
 const PAGE = 60;
@@ -127,9 +128,10 @@ class Stream {
 	async markAllRead() {
 		const { feed_id, folder_id } = this.#filter;
 		try {
-			const { marked } = await api.markRead({ max_id: this.#maxID, feed_id, folder_id });
+			// Without any articles there is no highest id, and nothing to ask the server.
+			const marked = this.#maxID && (await api.markRead({ max_id: this.#maxID, feed_id, folder_id })).marked;
 			for (const a of this.articles) a.read = true;
-			toasts.show(marked === 1 ? 'Marked 1 article read' : `Marked ${marked} articles read`);
+			toasts.show(marked ? `Marked ${plural(marked, 'article')} read` : 'There is nothing to mark as read.');
 			await library.load();
 		} catch (e) {
 			toasts.error(e);

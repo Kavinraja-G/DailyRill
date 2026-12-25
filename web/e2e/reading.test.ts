@@ -214,7 +214,7 @@ test('settings on a phone open one section at a time', async ({ page }) => {
 	await setUp(page);
 	await page.goto('/?settings=');
 	await expect(page.getByRole('heading', { name: 'Appearance' })).toBeHidden();
-	for (const name of ['Appearance', 'Feeds', 'Import & export', 'Account', 'People', 'Backups', 'Keyboard shortcuts']) {
+	for (const name of ['Appearance', 'Feeds', 'Import & export', 'Account', 'Security', 'People', 'Backups', 'Keyboard shortcuts']) {
 		await page.getByRole('link', { name }).click();
 		await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible();
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -528,4 +528,18 @@ test('a password that is easy to guess is refused, with a reason', async ({ page
 	await page.getByLabel('Password').fill('seven quiet lamps');
 	await page.getByRole('button', { name: 'Create account' }).click();
 	await expect(page.getByText('Follow your first site')).toBeVisible();
+});
+
+test('mark all read says so when there is nothing to mark', async ({ page, site }) => {
+	await setUp(page);
+	const button = page.getByRole('button', { name: 'Mark all read' });
+	const nothing = page.getByText('There is nothing to mark as read.');
+	await button.click();
+	await expect(nothing).toBeVisible();
+	await follow(page, site.url);
+	await expect(page.getByRole('main').getByRole('link', { name: story(1) })).toBeVisible();
+	await button.click();
+	await expect(page.getByText('Marked 80 articles read')).toBeVisible();
+	await button.click();
+	await expect(nothing).toBeVisible();
 });

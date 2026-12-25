@@ -56,6 +56,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/session/second-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a login that answered 202, with one of the two codes */
+        post: operations["secondStep"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/session/passkey/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin a login with a passkey, which needs neither username nor password */
+        post: operations["startPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/session/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a login with a passkey. Also works as the second step */
+        post: operations["passkeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/oidc/start": {
         parameters: {
             query?: never;
@@ -115,10 +166,185 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change your password and log out every other session */
+        /** Change your password and log out every other session (recent login) */
         put: operations["changePassword"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your account is protected, and where it is logged in */
+        get: operations["getSecurity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect the login provider to your account (recent login) */
+        post: operations["linkOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get a secret for an authenticator app (recent login) */
+        post: operations["startApp"];
+        /** Stop using the authenticator app (recent login) */
+        delete: operations["removeApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/app/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start using the app, with a first code from it (recent login) */
+        post: operations["confirmApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace all recovery codes (recent login) */
+        post: operations["newRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin adding a passkey (recent login) */
+        post: operations["startPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the passkey that the browser made (recent login) */
+        post: operations["addPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a passkey (recent login) */
+        delete: operations["removePasskey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Log out everywhere but in this browser */
+        delete: operations["endOtherSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Log out one browser */
+        delete: operations["endSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -172,7 +398,7 @@ export interface paths {
         /** List accounts (admin) */
         get: operations["listUsers"];
         put?: never;
-        /** Create an account (admin) */
+        /** Create an account (admin) (recent login) */
         post: operations["createUser"];
         delete?: never;
         options?: never;
@@ -192,11 +418,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an account with all its feeds and articles (admin) */
+        /** Delete an account with all its feeds and articles (admin) (recent login) */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
-        /** Change an account (admin). The last active admin cannot be demoted or disabled */
+        /** Change an account (admin) (recent login). The last active admin cannot be demoted or disabled */
         patch: operations["updateUser"];
         trace?: never;
     };
@@ -490,6 +716,8 @@ export interface components {
             version: string;
             setup_required: boolean;
             password_login: boolean;
+            /** @description Off without HTTPS, without DAILYRILL_BASE_URL, or without password login */
+            passkeys: boolean;
             oidc: {
                 name: string;
             } | null;
@@ -502,11 +730,49 @@ export interface components {
             disabled: boolean;
             has_password: boolean;
             oidc_linked: boolean;
+            /** @description On as soon as there is an app or a passkey */
+            two_factor: boolean;
             /** Format: date-time */
             created_at: string;
         };
         Me: components["schemas"]["User"] & {
             settings: components["schemas"]["Settings"];
+        };
+        Security: {
+            app: boolean;
+            /** @description Needs a secret key on the server */
+            app_available: boolean;
+            passkeys: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                last_used_at: string | null;
+            }[];
+            passkeys_available: boolean;
+            /** @description How many are left */
+            recovery_codes: number;
+            sessions: {
+                /** Format: int64 */
+                id: number;
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date-time
+                 * @description To the hour
+                 */
+                last_seen_at: string;
+                /** @description The User-Agent */
+                browser: string;
+                address: string;
+                current: boolean;
+            }[];
+        };
+        /** @description The answer of navigator.credentials, as its toJSON gives it */
+        BrowserCredential: {
+            [key: string]: unknown;
         };
         Settings: {
             /** @enum {string} */
@@ -674,6 +940,30 @@ export interface components {
                 "application/json": components["schemas"]["Feed"];
             };
         };
+        /** @description The new recovery codes. They are shown only now. The list is empty if the old ones stay in use */
+        RecoveryCodes: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    recovery_codes: string[];
+                };
+            };
+        };
+        /** @description What the browser needs for its passkey functions. Finish within 5 minutes */
+        PasskeyOptions: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    publicKey: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
     };
     parameters: {
         ID: number;
@@ -737,6 +1027,20 @@ export interface operations {
         requestBody: components["requestBodies"]["Credentials"];
         responses: {
             200: components["responses"]["Me"];
+            /** @description The password is right, but the account wants a second step within 5 minutes. A recovery code always works */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        second_step: {
+                            app: boolean;
+                            passkey: boolean;
+                        };
+                    };
+                };
+            };
             401: components["responses"]["Error"];
             429: components["responses"]["Error"];
             default: components["responses"]["Error"];
@@ -761,11 +1065,66 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    secondStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description From the authenticator app. Works once */
+                    code?: string;
+                    /** @description Works once */
+                    recovery_code?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Me"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    startPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PasskeyOptions"];
+            default: components["responses"]["Error"];
+        };
+    };
+    passkeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserCredential"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Me"];
+            401: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
     oidcStart: {
         parameters: {
             query?: {
-                /** @description Set to 1 while logged in to connect the provider to the current account */
-                link?: "1";
+                /** @description Set to 1 to have the provider ask who it is, even if someone is logged in there */
+                again?: "1";
             };
             header?: never;
             path?: never;
@@ -828,8 +1187,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Required if the account already has a password */
-                    current_password?: string;
                     /** @description Passwords that are easy to guess are refused */
                     new_password: string;
                 };
@@ -837,6 +1194,223 @@ export interface operations {
         };
         responses: {
             /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSecurity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Security"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    linkOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where to send the browser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts only after it is confirmed with a code */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description For typing it in */
+                        secret: string;
+                        /** @description What the QR code says */
+                        url: string;
+                        /** @description The QR code as the address of an image */
+                        qr: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["RecoveryCodes"];
+            default: components["responses"]["Error"];
+        };
+    };
+    newRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RecoveryCodes"];
+            default: components["responses"]["Error"];
+        };
+    };
+    startPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PasskeyOptions"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    credential: components["schemas"]["BrowserCredential"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["RecoveryCodes"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    endOtherSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    endSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1003,6 +1577,11 @@ export interface operations {
                     password?: string;
                     is_admin?: boolean;
                     disabled?: boolean;
+                    /**
+                     * @description Removes app, passkeys and recovery codes of someone who lost them
+                     * @enum {boolean}
+                     */
+                    two_factor?: false;
                 };
             };
         };

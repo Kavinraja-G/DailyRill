@@ -39,7 +39,7 @@ SQLite needs 6 seconds for that first fetch, because nothing travels over a netw
 
 The Linux column comes from smaller runs with 16,000 to 20,000 articles. The two systems count memory differently, so compare each only with itself.
 
-The first page load is 128 KB compressed: 81 KB of code and a 47 KB font. The target was 100 KB, **missed** mostly because of the font. Later visits load it from the browser's cache.
+The first page load is 133 KB compressed: 87 KB of code and a 46 KB font. The target was 100 KB, **missed** mostly because of the font. Later visits load it from the browser's cache.
 
 ## Tried without success
 

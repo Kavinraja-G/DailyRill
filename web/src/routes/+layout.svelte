@@ -2,9 +2,12 @@
 	import '../app.css';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { whenLoggedOut } from '#lib/api.ts';
+	import { api, whenLoggedOut } from '#lib/api.ts';
 	import Toaster from '#lib/components/Toaster.svelte';
+	import { identity } from '#lib/identity.svelte.ts';
+	import { lazy } from '#lib/lazy.ts';
 	import { library } from '#lib/library.svelte.ts';
+	import { storage } from '#lib/platform.ts';
 	import { loadSession, prefs, session } from '#lib/session.svelte.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -12,7 +15,15 @@
 	let { children }: LayoutProps = $props();
 	let error = $state('');
 
-	whenLoggedOut(() => {
+	let checking = false;
+	whenLoggedOut(async () => {
+		if (checking || !session.user) return;
+		// Every login brings a new cookie, and a request on its way may still have had the old one.
+		checking = true;
+		const stillIn = await api.me().then(() => true, (e) => e.code !== 'logged_out');
+		checking = false;
+		if (stillIn) return;
+		identity.cancel();
 		session.user = null;
 		library.clear();
 	});
@@ -32,6 +43,14 @@
 	$effect(() => {
 		if (target && target !== page.url.pathname) goto(target, { replace: true });
 	});
+
+	// Back from the login provider, after confirming who they are.
+	const back = storage.get('back');
+	storage.set('back', '');
+	if (back && page.url.search === '?settings=security') {
+		goto('/' + back, { replace: true });
+		toasts.show('Confirmed. You can make your change now.');
+	}
 
 	$effect(() => {
 		const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -60,4 +79,9 @@
 	{@render children()}
 {/if}
 
+{#if identity.asking && session.user}
+	{#await lazy(import('#lib/components/ConfirmIdentity.svelte'), identity.cancel) then part}
+		{#if part}<part.default />{/if}
+	{/await}
+{/if}
 {#if !toasts.inDialog}<Toaster />{/if}

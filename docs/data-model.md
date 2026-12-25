@@ -6,6 +6,9 @@ The schema is in [`internal/store/migrations`](../internal/store/migrations), on
 erDiagram
   users ||--o{ sessions : has
   users ||--o{ identities : "logs in with"
+  users ||--o| app_codes : "confirms with"
+  users ||--o{ passkeys : "logs in with"
+  users ||--o{ recovery_codes : "keeps for emergencies"
   users ||--o{ folders : owns
   folders |o--o{ folders : contains
   users ||--o{ feeds : follows
@@ -16,11 +19,15 @@ erDiagram
   articles ||--|| article_search : "is indexed in"
 ```
 
-`login_attempts` and `oidc_logins` hold short-lived data for logging in, and are cleaned up as they are used.
+`login_attempts` and `pending` hold short-lived data for logging in, and are cleaned up as they are used. `pending` is for whatever one request starts and a later one finishes: a login at an OIDC provider, the second step of a login, or adding a passkey.
 
 ## Things worth knowing
 
 **Every user's data is separate.** Two people who follow the same site each have their own feed and article rows. This costs some duplicate storage and fetching. In return, queries, deletion and privacy stay simple.
+
+**There is no column for "two-factor login is on".** It is on when the user has a row in `app_codes` or `passkeys`, so the two can never disagree.
+
+**A login makes a new session** and ends the one that the browser had. `sessions.created_at` therefore also says when the person last proved who they are.
 
 **Article text is in its own table.** Marking an article read rewrites its row in `articles`. If the text were in that row, "mark all read" would rewrite all of it.
 

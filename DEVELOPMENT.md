@@ -73,7 +73,8 @@ Until version 0.1.0 is out, edit `0001_init.sql` and start with a fresh data fol
 | Syncing | `internal/store` | Random changes; a simulated client must match the server |
 | Hostile feeds | `internal/feed` | Also has fuzz tests: `go test -fuzz FuzzSanitise ./internal/feed` |
 | Several servers | `cmd/dailyrill` | Three real processes on one Postgres; the one that fetches is killed. Runs with `make test-postgres` |
-| Permissions | `internal/api` | Every route without a login, as a non-admin, and as the wrong user |
+| Permissions | `internal/api` | Every route without a login, half-way through one, with an old login, as a non-admin, and as the wrong user |
+| Two-factor login | `internal/api/security_test.go`, `web/e2e/security.test.ts` | Has a passkey device made of software that can also cheat. The browser tests use the one built into Chromium. `web/e2e/oidc.test.ts` has a small login provider |
 | OIDC | `internal/auth`, `internal/api` | Uses a small provider inside the test |
 | Whole app | `web/e2e` | Each test starts its own server and its own site to follow |
 

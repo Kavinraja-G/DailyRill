@@ -36,11 +36,11 @@ func TestResponseShapes(t *testing.T) {
 	e := newEnv(t)
 	site := feedSite(t)
 	const (
-		user    = "id username is_admin disabled has_password oidc_linked created_at"
+		user    = "id username is_admin disabled has_password oidc_linked two_factor created_at"
 		folder  = "id parent_id name"
 		feedF   = "id folder_id url site_url title custom_title unread last_fetch_at next_fetch_at last_error icon"
 		article = "id feed_id url title author excerpt image_url published_at read starred"
-		status  = "version setup_required password_login oidc"
+		status  = "version setup_required password_login oidc passkeys"
 	)
 	m := fields(t, "status", e.call("", "GET", "/status", "", 200), status)
 	if string(m["oidc"]) != "null" || string(m["setup_required"]) != "true" {
@@ -146,7 +146,6 @@ func TestErrors(t *testing.T) {
 		{"DELETE", fmt.Sprintf("/users/%d", me.ID), ``, 409, "last_admin"},
 		{"PATCH", fmt.Sprintf("/users/%d", me.ID), `{"password":"long enough password"}`, 400, "bad_request"},
 		{"DELETE", "/users/999", ``, 404, "not_found"},
-		{"PUT", "/me/password", `{"current_password":"wrong","new_password":"another long one"}`, 403, "wrong_password"},
 		{"PATCH", "/me/settings", `{"theme":"pink"}`, 400, "bad_settings"},
 		{"PATCH", "/me/settings", `{`, 400, "bad_request"},
 		{"POST", "/me/data", `hello`, 400, "bad_file"},

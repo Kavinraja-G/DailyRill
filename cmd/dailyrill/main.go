@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,7 +34,7 @@ const usage = `DailyRill, a self-hosted feed reader
 
 Usage:
   dailyrill [serve]                     run the server
-  dailyrill reset-password <username>   set a new password and re-enable the account
+  dailyrill reset-password <username>   set a new password, re-enable the account and turn off two-factor login
                                         (add -admin to also make it an admin)
   dailyrill backup                      write a verified backup; safe while the server runs
   dailyrill restore <file>              replace the database with a backup; stop the server first
@@ -134,6 +135,15 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 
+	key, err := secretKey(ctx, cfg, st, log)
+	if err != nil {
+		return err
+	}
+	passkeys, err := auth.NewPasskeys(cfg.BaseURL)
+	if err != nil {
+		log.Warn("passkeys are off, because they cannot work at this address", "address", cfg.BaseURL.String(), "error", err)
+	}
+
 	bus := events.NewBus()
 	fetcher := feed.New(feed.Options{UserAgent: "DailyRill/" + version, AllowPrivate: cfg.AllowPrivate})
 	sched := scheduler.New(st, fetcher, bus, log, cfg.Workers)
@@ -146,7 +156,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	defer endRequests()
 	srv := &http.Server{
 		Handler: api.New(api.Deps{Config: cfg, Store: st, Scheduler: sched, Fetcher: fetcher, Bus: bus,
-			OIDC: oidc, Web: web.App(), Log: log, Version: version}),
+			OIDC: oidc, Key: key, Passkeys: passkeys, Web: web.App(), Log: log, Version: version}),
 		BaseContext:       func(net.Listener) context.Context { return reqCtx },
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -198,6 +208,34 @@ func openStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
 		st.KeepBackups = cfg.BackupKeep
 	}
 	return st, err
+}
+
+// secretKey returns the key for the secrets of authenticator apps. It is made on
+// the first start with SQLite. With Postgres it must be a setting, because all
+// copies of the server need the same one; without it the result is nil.
+func secretKey(ctx context.Context, cfg *config.Config, st *store.Store, log *slog.Logger) (key *auth.SecretKey, err error) {
+	switch {
+	case cfg.SecretKey != "":
+		key, err = auth.NewSecretKey(cfg.SecretKey)
+	case !st.OnPostgres():
+		key, err = auth.LoadSecretKey(filepath.Join(cfg.DataDir, "secret.key"))
+	}
+	if err != nil {
+		return nil, err
+	}
+	userID, locked, err := st.AnyAppSecret(ctx)
+	if errors.Is(err, store.ErrNotFound) {
+		return key, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if key != nil {
+		_, err = key.UnlockApp(locked, userID)
+	}
+	if key == nil || err != nil {
+		log.Error("THE SECRET KEY IS MISSING OR WRONG, so codes from authenticator apps do not work; bring back the old key, or people can use a recovery code and set up their app again")
+	}
+	return key, nil
 }
 
 func databaseName(st *store.Store) string {
@@ -262,7 +300,7 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 		return err
 	}
 	enabled := false
-	up := store.UserUpdate{PasswordHash: &hash, Disabled: &enabled}
+	up := store.UserUpdate{PasswordHash: &hash, Disabled: &enabled, NoTwoFactor: true}
 	if *admin {
 		up.IsAdmin = admin
 	}
@@ -270,6 +308,9 @@ func resetPassword(ctx context.Context, cfg *config.Config, args []string) error
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "Password changed. Every session of this account was logged out.")
+	if u.TwoFactor {
+		fmt.Fprintln(os.Stderr, "Two-factor login is off now. Turn it on again under Settings > Security.")
+	}
 	if !cfg.PasswordLogin {
 		fmt.Fprintln(os.Stderr, "Password login is off: set DAILYRILL_PASSWORD_LOGIN=true and restart to use it.")
 	}

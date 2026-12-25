@@ -81,13 +81,14 @@ func (e *env) user(name string, admin bool) (store.User, string) {
 	e.check(err)
 	token, hash, err := auth.NewToken()
 	e.check(err)
-	e.check(e.d.Store.CreateSession(ctx, hash, u.ID, time.Hour))
+	e.check(e.d.Store.CreateSession(ctx, store.NewSession{TokenHash: hash, UserID: u.ID, TTL: time.Hour}))
 	return u, token
 }
 
 type req struct {
 	method, path, body, token, remote string
 	header                            map[string]string
+	cookies                           []*http.Cookie
 }
 
 func (e *env) serve(q req) *httptest.ResponseRecorder {
@@ -105,6 +106,9 @@ func (e *env) serve(q req) *httptest.ResponseRecorder {
 	}
 	for k, v := range q.header {
 		r.Header.Set(k, v)
+	}
+	for _, c := range q.cookies {
+		r.AddCookie(c)
 	}
 	if q.token != "" {
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: q.token})

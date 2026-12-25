@@ -27,6 +27,7 @@ type Config struct {
 	AdminPassword  string
 	OIDC           *auth.OIDCConfig // nil when not set
 	OIDCName       string
+	SecretKey      string        // empty means a file in DataDir
 	BackupEvery    time.Duration // whole hours; 0 means never
 	BackupKeep     int
 }
@@ -44,6 +45,7 @@ func Load() (*Config, error) {
 		AdminUsername:  e.str("ADMIN_USERNAME", ""),
 		AdminPassword:  e.secret("ADMIN_PASSWORD"),
 		OIDCName:       e.str("OIDC_NAME", "single sign-on"),
+		SecretKey:      strings.TrimSpace(e.secret("SECRET_KEY")),
 		BackupEvery:    e.interval("BACKUP_EVERY", "24h"),
 		BackupKeep:     e.num("BACKUP_KEEP", 7, 1, 1000),
 	}
@@ -57,6 +59,9 @@ func Load() (*Config, error) {
 	}
 	if c.DatabaseURL != "" && !strings.HasPrefix(c.DatabaseURL, "postgres://") && !strings.HasPrefix(c.DatabaseURL, "postgresql://") {
 		e.fail("DATABASE_URL", "must look like postgres://user:password@host/database")
+	}
+	if c.SecretKey != "" && len(c.SecretKey) < 32 {
+		e.fail("SECRET_KEY", "must have at least 32 characters, such as from: openssl rand -hex 32")
 	}
 	if (c.AdminUsername == "") != (c.AdminPassword == "") {
 		e.fail("ADMIN_USERNAME", "and DAILYRILL_ADMIN_PASSWORD must be set together")

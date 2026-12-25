@@ -13,6 +13,7 @@
 	const task = new Task();
 	let users = $state<User[]>([]);
 	let deleting = $state<User | null>(null);
+	let helping = $state<User | null>(null);
 	/** The account whose password is being set, or 'new' to create one. */
 	let editing = $state<User | 'new' | null>(null);
 	let name = $state('');
@@ -55,11 +56,12 @@
 
 	const actions = (u: User): MenuItem[] => [
 		{ label: 'Set new password', onselect: () => open(u) },
+		...(u.two_factor ? [{ label: 'Turn off two-factor login', onselect: () => (helping = u) }] : []),
 		{ label: u.is_admin ? 'Remove admin' : 'Make admin', onselect: () => update(u, { is_admin: !u.is_admin }) },
 		{ label: u.disabled ? 'Turn account on' : 'Turn account off', onselect: () => update(u, { disabled: !u.disabled }) },
 		{ label: 'Delete account', danger: true, onselect: () => (deleting = u) }
 	];
-	const role = (u: User) => [u.is_admin && 'Admin', u.disabled && 'Turned off', u.id === session.user?.id && 'you'].filter(Boolean).join(', ');
+	const role = (u: User) => [u.is_admin && 'Admin', u.two_factor && 'two-factor login', u.disabled && 'Turned off', u.id === session.user?.id && 'you'].filter(Boolean).join(', ');
 </script>
 
 <Section title="People">
@@ -87,7 +89,7 @@
 				<label class="block"><span class="mb-1 block font-semibold">Username</span><input class="field" bind:value={name} required maxlength="64" autofocus autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
 			{/if}
 			<label class="block"><span class="mb-1 block font-semibold">Password</span><input class="field" type="password" bind:value={password} required minlength={PASSWORD_MIN} maxlength="256" autocomplete="new-password" />
-				<span class="mt-1 block text-sm text-ink-soft">{PASSWORD_HINT} Pass it on safely; they can change it under Account.</span></label>
+				<span class="mt-1 block text-sm text-ink-soft">{PASSWORD_HINT} Pass it on safely; they can change it under Security.</span></label>
 			{#if !who}
 				<label class="flex items-center gap-3"><input type="checkbox" class="size-5 accent-water" bind:checked={admin} />Admin, who can manage people and backups</label>
 			{/if}
@@ -95,6 +97,19 @@
 			<button class="btn btn-main w-full">{who ? 'Set password' : 'Create account'}</button>
 		</form>
 	</Modal>
+{/if}
+{#if helping}
+	{const u = $derived(helping)}
+	<Confirm
+		title="Turn off two-factor login for {u.username}?"
+		message="Do this only if you are sure that {u.username} asked for it, for example after losing their phone. Their password alone opens the account again. They are logged out everywhere."
+		action="Turn off"
+		onconfirm={async () => {
+			await api.updateUser(u.id, { two_factor: false });
+			await load();
+		}}
+		onclose={() => (helping = null)}
+	/>
 {/if}
 {#if deleting}
 	{const u = $derived(deleting)}

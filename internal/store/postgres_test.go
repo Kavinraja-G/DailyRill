@@ -183,7 +183,7 @@ func TestPostgresSurvivesLostConnections(t *testing.T) {
 		check(t, err)
 		time.Sleep(1100 * time.Millisecond) // shorter gaps are not checked
 		u := must(s.UserByName(ctx, "ANN"))
-		check(t, s.CreateSession(ctx, []byte(fmt.Sprint(pid)), u.ID, time.Hour))
+		check(t, s.CreateSession(ctx, NewSession{TokenHash: []byte(fmt.Sprint(pid)), UserID: u.ID, TTL: time.Hour}))
 	}
 	if _, err := s.r.ExecContext(ctx, "DELETE FROM users"); err == nil {
 		t.Error("the read pool can write")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the manifests on a throwaway cluster. Needs docker, kubectl and kind.
+# Tests the manifests on a throwaway cluster. Needs docker, kubectl, kind and python3.
 # It uses a kubeconfig of its own, so it cannot touch any other cluster.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -40,13 +40,39 @@ move_data() {
 		curl -sf -b jar -o data.zip http://dailyrill/api/v1/me/data &&
 		curl -s -b jar --data-binary @data.zip http://dailyrill/api/v1/me/data" | grep -q '"done"'
 }
+# on <address> <method> <path> [body]: like call, but to one copy, and it keeps cookies
+on() {
+	k exec client -- curl -s -m 10 -b /tmp/cookies -c /tmp/cookies --connect-to "dailyrill:80:$1:8080" \
+		-X "$2" "http://dailyrill/api/v1$3" ${4:+-d "$4"}
+}
+# app_code <secret> <later>: what an authenticator app shows, now or some half minutes later
+app_code() {
+	python3 -c 'import base64, hashlib, hmac, struct, sys, time
+mac = hmac.new(base64.b32decode(sys.argv[1]), struct.pack(">Q", int(time.time()) // 30 + int(sys.argv[2])), hashlib.sha1).digest()
+at = mac[19] & 15
+print("%06d" % ((struct.unpack(">I", mac[at:at + 4])[0] & 0x7FFFFFFF) % 1000000))' "$@"
+}
+# two_factor: each step of the login goes to another copy
+two_factor() {
+	local a b secret
+	read -r a b < <(k get pods -l app.kubernetes.io/name=dailyrill --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP} {.items[1].status.podIP}{"\n"}')
+	[ -n "$b" ] || return 1
+	on "$a" POST /session "$account" | grep -q '"username":"root"' || return 1
+	secret=$(on "$a" POST /me/app | sed -n 's/.*"secret":"\([A-Z2-7]*\)".*/\1/p')
+	on "$b" POST /me/app/confirm "{\"code\":\"$(app_code "$secret" 0)\"}" | grep -q '"recovery_codes":\["' || return 1
+	on "$a" POST /session "$account" | grep -q '"second_step":{"app":true' || return 1
+	on "$b" POST /session/second-step "{\"code\":\"$(app_code "$secret" 1)\"}" | grep -q '"two_factor":true' || return 1
+	on "$a" DELETE /me/app # or the steps after this could not log in
+	on "$a" GET /me | grep -q '"two_factor":false'
+}
 account='{"username":"root","password":"a long password"}'
 
 test_postgres() {
 	variant=postgres
 	step "start"
 	k apply -f "$work/k/test/postgres.yaml" >/dev/null
-	k create secret generic dailyrill --from-literal=database-url='postgres://postgres:test@db/postgres?sslmode=disable' >/dev/null
+	k create secret generic dailyrill --from-literal=database-url='postgres://postgres:test@db/postgres?sslmode=disable' \
+		--from-literal=secret-key='only for this test, and long enough' >/dev/null
 	k rollout status statefulset/db --timeout=120s >/dev/null
 	apply v1
 	rolled_out || fail "did not start"
@@ -66,6 +92,9 @@ test_postgres() {
 	[ "$during" -ge 100 ] || fail "only $during requests, too few to tell"
 	step "$during requests during the update, none failed"
 	eventually 1 leaders || fail "$(leaders) leaders"
+
+	two_factor || fail "two-factor login over two copies"
+	step "two-factor login over two copies"
 
 	step "the database is away for a minute"
 	k scale statefulset/db --replicas=0 >/dev/null

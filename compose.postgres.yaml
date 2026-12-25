@@ -3,9 +3,11 @@
 #
 #   openssl rand -hex 24 > postgres_password.txt && chmod 600 postgres_password.txt
 #   echo "postgres://dailyrill:$(cat postgres_password.txt)@db/dailyrill?sslmode=disable" > database_url.txt
+#   openssl rand -hex 32 > secret_key.txt
 #   docker compose -f compose.postgres.yaml up -d --build
 #
-# DailyRill does not back up Postgres. See docs/operations.md.
+# DailyRill does not back up Postgres. See docs/operations.md. Keep a copy of
+# secret_key.txt too, but not beside the backups.
 services:
   dailyrill:
     image: ghcr.io/kavinraja-g/dailyrill:latest
@@ -17,7 +19,8 @@ services:
       - "127.0.0.1:8080:8080" # as in compose.yaml: this machine only
     environment:
       DAILYRILL_DATABASE_URL_FILE: /run/secrets/database_url
-    secrets: [database_url]
+      DAILYRILL_SECRET_KEY_FILE: /run/secrets/secret_key
+    secrets: [database_url, secret_key]
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -41,6 +44,8 @@ services:
 secrets:
   database_url:
     file: ./database_url.txt # must be readable by user 65532
+  secret_key:
+    file: ./secret_key.txt # as well
   postgres_password:
     file: ./postgres_password.txt
 

@@ -29,8 +29,10 @@ type Deps struct {
 	Scheduler *scheduler.Scheduler
 	Fetcher   *feed.Fetcher
 	Bus       *events.Bus
-	OIDC      *auth.OIDC // nil when not set up
-	Web       fs.FS      // nil when built without the web app
+	OIDC      *auth.OIDC      // nil when not set up
+	Key       *auth.SecretKey // nil without one, as with Postgres and no setting
+	Passkeys  *auth.Passkeys  // nil where they cannot work
+	Web       fs.FS           // nil when built without the web app
 	Log       *slog.Logger
 	Version   string
 }
@@ -45,7 +47,9 @@ type server struct {
 	oidcStarts chan struct{}
 	// imports limits how many large files are worked on at once.
 	imports chan struct{}
-	routes  []string
+	// freshLogin is how old a login may be for changes to what protects accounts.
+	freshLogin time.Duration
+	routes     []string
 }
 
 type (
@@ -59,7 +63,7 @@ func New(d Deps) http.Handler {
 }
 
 func build(d Deps) (http.Handler, *server) {
-	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4), imports: make(chan struct{}, 2)}
+	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4), imports: make(chan struct{}, 2), freshLogin: recentLogin}
 	mux := http.NewServeMux()
 	public := func(route string, h publicHandler) {
 		s.routes = append(s.routes, route)
@@ -70,42 +74,67 @@ func build(d Deps) (http.Handler, *server) {
 			}
 		})
 	}
-	user := func(route string, h userHandler) {
+	type check func(store.User, store.Session) error
+	user := func(route string, h userHandler, checks ...check) {
 		public(route, func(w http.ResponseWriter, r *http.Request) error {
-			u, err := s.currentUser(r)
+			u, session, err := s.currentUser(r)
 			if err != nil {
 				return err
+			}
+			for _, c := range checks {
+				if err := c(u, session); err != nil {
+					return err
+				}
 			}
 			return h(w, r, u)
 		})
 	}
-	admin := func(route string, h userHandler) {
-		user(route, func(w http.ResponseWriter, r *http.Request, u store.User) error {
-			if !u.IsAdmin {
-				return errAdminOnly
-			}
-			return h(w, r, u)
-		})
+	admin := func(u store.User, _ store.Session) error {
+		if !u.IsAdmin {
+			return errAdminOnly
+		}
+		return nil
+	}
+	// Someone who got hold of a session must not be able to stay for good.
+	fresh := func(_ store.User, session store.Session) error {
+		if time.Since(session.CreatedAt) > s.freshLogin {
+			return errConfirm
+		}
+		return nil
 	}
 
 	public("GET /status", s.status)
 	public("POST /setup", s.setup)
 	public("POST /session", s.login)
+	public("POST /session/second-step", s.secondStep)
+	public("POST /session/passkey/start", s.startPasskeyLogin)
+	public("POST /session/passkey", s.passkeyLogin)
 	user("DELETE /session", s.logout)
 	public("GET /auth/oidc/start", s.oidcStart)
 	public("GET /auth/oidc/callback", s.oidcCallback)
 	user("GET /me", s.me)
-	user("PUT /me/password", s.changePassword)
+	user("GET /me/security", s.security)
+	user("PUT /me/password", s.changePassword, fresh)
+	user("POST /me/oidc", s.linkOIDC, fresh)
+	user("POST /me/app", s.startApp, fresh)
+	user("POST /me/app/confirm", s.confirmApp, fresh)
+	user("DELETE /me/app", s.removeApp, fresh)
+	user("POST /me/recovery-codes", s.newRecoveryCodes, fresh)
+	user("POST /me/passkeys/start", s.startPasskey, fresh)
+	user("POST /me/passkeys", s.addPasskey, fresh)
+	user("DELETE /me/passkeys/{id}", s.removePasskey, fresh)
+	user("DELETE /me/sessions", s.endOtherSessions)
+	user("DELETE /me/sessions/{id}", s.endSession)
 	user("PATCH /me/settings", s.updateSettings)
 	user("GET /me/data", s.exportData)
 	user("POST /me/data", s.importData)
 
-	admin("GET /users", s.listUsers)
-	admin("POST /users", s.createUser)
-	admin("PATCH /users/{id}", s.updateUser)
-	admin("DELETE /users/{id}", s.deleteUser)
-	admin("GET /admin/backups", s.listBackups)
-	admin("POST /admin/backups", s.createBackup)
+	user("GET /users", s.listUsers, admin)
+	user("POST /users", s.createUser, admin, fresh)
+	user("PATCH /users/{id}", s.updateUser, admin, fresh)
+	user("DELETE /users/{id}", s.deleteUser, admin, fresh)
+	user("GET /admin/backups", s.listBackups, admin)
+	user("POST /admin/backups", s.createBackup, admin)
 
 	user("GET /folders", s.listFolders)
 	user("POST /folders", s.createFolder)

@@ -11,7 +11,8 @@ CREATE TABLE users (
   is_admin      SMALLINT NOT NULL DEFAULT 0,
   disabled      SMALLINT NOT NULL DEFAULT 0,
   created_at    BIGINT NOT NULL,
-  settings      TEXT NOT NULL DEFAULT '{}' -- JSON; only what the user changed
+  settings      TEXT NOT NULL DEFAULT '{}', -- JSON; only what the user changed
+  passkey_handle BYTEA -- random; how passkeys know the user
 );
 CREATE UNIQUE INDEX users_username ON users (lower(username));
 
@@ -23,33 +24,67 @@ CREATE TABLE identities (
 );
 CREATE INDEX identities_user ON identities (user_id);
 
+-- A login replaces the session that the browser had, so created_at also says
+-- when the person last proved who they are.
 CREATE TABLE sessions (
-  token_hash BYTEA PRIMARY KEY,
-  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at BIGINT NOT NULL,
-  expires_at BIGINT NOT NULL
+  id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  token_hash   BYTEA NOT NULL UNIQUE,
+  user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   BIGINT NOT NULL,
+  expires_at   BIGINT NOT NULL,
+  last_seen_at BIGINT NOT NULL, -- to the hour
+  browser      TEXT NOT NULL,
+  address      TEXT NOT NULL
 );
-CREATE INDEX sessions_user ON sessions (user_id);
-CREATE INDEX sessions_expiry ON sessions (expires_at);
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE INDEX sessions_expiry ON sessions(expires_at);
 
--- Failed logins, by a digest of address and name.
+-- Second factors. The secret of an authenticator app is locked with a key that is
+-- not in the database. last_step is the time of the last code, so that none works twice.
+CREATE TABLE app_codes (
+  user_id    BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret     TEXT NOT NULL,
+  last_step  BIGINT NOT NULL,
+  created_at BIGINT NOT NULL
+);
+
+CREATE TABLE passkeys (
+  id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credential_id BYTEA NOT NULL UNIQUE,
+  credential    TEXT NOT NULL, -- JSON with the public key
+  name          TEXT NOT NULL,
+  created_at    BIGINT NOT NULL,
+  last_used_at  BIGINT
+);
+CREATE INDEX passkeys_user ON passkeys(user_id);
+
+CREATE TABLE recovery_codes (
+  user_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  PRIMARY KEY (user_id, code_hash)
+);
+
+-- Failed logins, by a digest of who tries.
 CREATE TABLE login_attempts (
   key           TEXT PRIMARY KEY,
   failures      INTEGER NOT NULL,
-  last_at       BIGINT NOT NULL,
-  blocked_until BIGINT NOT NULL DEFAULT 0
+  blocked_until BIGINT NOT NULL DEFAULT 0,
+  forget_at     BIGINT NOT NULL
 );
-CREATE INDEX login_attempts_last ON login_attempts (last_at);
+CREATE INDEX login_attempts_forget ON login_attempts(forget_at);
 
--- OIDC logins on their way to the provider and back.
-CREATE TABLE oidc_logins (
-  state        TEXT PRIMARY KEY,
-  nonce        TEXT NOT NULL,
-  verifier     TEXT NOT NULL,
-  link_user_id BIGINT NOT NULL,
-  expires_at   BIGINT NOT NULL
+-- What one request starts and a later one finishes, such as a login through OIDC.
+-- key is a digest of what the browser knows. user_id is 0 if that is not known yet.
+CREATE TABLE pending (
+  key        TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  user_id    BIGINT NOT NULL,
+  data       TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
 );
-CREATE INDEX oidc_logins_expiry ON oidc_logins (expires_at);
+CREATE INDEX pending_expiry ON pending(kind, expires_at);
+CREATE INDEX pending_user ON pending(user_id);
 
 CREATE TABLE folders (
   id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

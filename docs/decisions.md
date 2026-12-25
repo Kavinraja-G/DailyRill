@@ -28,6 +28,11 @@ Small downloads and no JavaScript server. Bits UI provides the accessible menu, 
 ## Sessions in the database, not signed tokens
 Logging out, disabling an account or changing a password takes effect at once.
 
+## Two-factor login: apps and passkeys, never forced
+Codes from an app work everywhere, also without HTTPS. Passkeys are better, because a fake login page cannot use them, but they need HTTPS and a fixed name. Codes by text message or email would need outside services and are weaker. Each person decides, because most servers are for a household. **Reconsider** a setting that requires it if larger teams ask.
+
+Passkeys come from a maintained library, `go-webauthn`. The codes are 15 lines in `internal/auth/codes.go`, checked with the values in the standard.
+
 ## OIDC accounts are matched by issuer and subject
 Never by email or username, because at some providers people can change those. An existing user connects their login under Settings.
 

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"time"
@@ -14,11 +15,21 @@ import (
 // and not in memory, because the second request may reach another copy of the server.
 
 const (
-	freeFailures     = 5
-	baseLockout      = 30 * time.Second
-	maxLockout       = 15 * time.Minute
-	forgetFailures   = time.Hour
-	maxPendingLogins = 10_000
+	freeFailures = 5
+	baseLockout  = 30 * time.Second
+	maxPending   = 10_000 // of each kind
+)
+
+// Limits say how long someone waits at most after failures, and when these are
+// forgotten, which must be later.
+type Limits struct{ MaxWait, Forget time.Duration }
+
+var (
+	PasswordLimits = Limits{15 * time.Minute, time.Hour}
+	// Whoever fails here knows the password already, so there is no hurry. Failures
+	// are remembered for long, or pausing would be the fastest way to guess. A
+	// right code makes them forgotten at once.
+	SecondStepLimits = Limits{24 * time.Hour, 30 * 24 * time.Hour}
 )
 
 // digest keeps addresses, names and secrets out of the tables below.
@@ -29,7 +40,7 @@ func digest(s string) string {
 
 // Attempt counts one password guess for key, before it is checked. After five
 // it returns how long key has to wait, which doubles with every further guess.
-func (s *Store) Attempt(ctx context.Context, key string, now time.Time) (wait time.Duration, err error) {
+func (s *Store) Attempt(ctx context.Context, key string, limits Limits, now time.Time) (wait time.Duration, err error) {
 	key = digest(key)
 	var until int64
 	const blocked = "SELECT blocked_until FROM login_attempts WHERE key = ?"
@@ -41,7 +52,7 @@ func (s *Store) Attempt(ctx context.Context, key string, now time.Time) (wait ti
 		return 0, err
 	}
 	err = s.write(ctx, func(tx *txn) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM login_attempts WHERE last_at <= ?", now.Add(-forgetFailures).Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM login_attempts WHERE forget_at <= ?", now.Unix()); err != nil {
 			return err
 		}
 		until = 0
@@ -54,19 +65,19 @@ func (s *Store) Attempt(ctx context.Context, key string, now time.Time) (wait ti
 			return nil
 		}
 		var failures int
-		if err := tx.QueryRowContext(ctx, `INSERT INTO login_attempts (key, failures, last_at) VALUES (?, 1, ?)
-			ON CONFLICT (key) DO UPDATE SET failures = login_attempts.failures + 1, last_at = excluded.last_at RETURNING failures`,
-			key, now.Unix()).Scan(&failures); err != nil {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO login_attempts (key, failures, forget_at) VALUES (?, 1, ?)
+			ON CONFLICT (key) DO UPDATE SET failures = login_attempts.failures + 1, forget_at = excluded.forget_at RETURNING failures`,
+			key, now.Add(limits.Forget).Unix()).Scan(&failures); err != nil {
 			return err
 		}
 		if failures < freeFailures {
 			return nil
 		}
 		lockout := baseLockout
-		for i := freeFailures; i < failures && lockout < maxLockout; i++ {
+		for i := freeFailures; i < failures && lockout < limits.MaxWait; i++ {
 			lockout *= 2
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE login_attempts SET blocked_until = ? WHERE key = ?", now.Add(min(lockout, maxLockout)).Unix(), key)
+		_, err = tx.ExecContext(ctx, "UPDATE login_attempts SET blocked_until = ? WHERE key = ?", now.Add(min(lockout, limits.MaxWait)).Unix(), key)
 		return err
 	})
 	return wait, err
@@ -80,31 +91,52 @@ func (s *Store) ForgetAttempts(ctx context.Context, key string) error {
 	})
 }
 
-// SavePending remembers an OIDC login that was started.
-func (s *Store) SavePending(ctx context.Context, state string, p auth.PendingLogin, now time.Time) error {
+// SavePending remembers what was started, by a token. The same token replaces
+// what it stood for.
+func (s *Store) SavePending(ctx context.Context, token string, p auth.Pending, now time.Time) error {
 	return s.write(ctx, func(tx *txn) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM oidc_logins WHERE expires_at <= ?", now.Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM pending WHERE kind = ? AND expires_at <= ?", p.Kind, now.Unix()); err != nil {
 			return err
 		}
 		// Anyone can start logins, so there is a limit. The oldest go first.
-		if _, err := tx.ExecContext(ctx, "DELETE FROM oidc_logins WHERE state IN (SELECT state FROM oidc_logins ORDER BY expires_at DESC, state LIMIT 1000 OFFSET ?)",
-			maxPendingLogins-1); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM pending WHERE key IN (SELECT key FROM pending WHERE kind = ? ORDER BY expires_at DESC, key LIMIT 1000 OFFSET ?)",
+			p.Kind, maxPending-1); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO oidc_logins (state, nonce, verifier, link_user_id, expires_at) VALUES (?, ?, ?, ?, ?)",
-			digest(state), p.Nonce, p.Verifier, p.LinkUserID, p.Expires.Unix())
+		_, err := tx.ExecContext(ctx, `INSERT INTO pending (key, kind, user_id, data, expires_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (key) DO UPDATE SET user_id = excluded.user_id, data = excluded.data, expires_at = excluded.expires_at`,
+			pendingKey(p.Kind, token), p.Kind, p.UserID, p.Data, p.Expires.Unix())
 		return err
 	})
 }
 
-// TakePending returns a started login and removes it, so that it works only
-// once. An unknown state gives ErrNotFound.
-func (s *Store) TakePending(ctx context.Context, state string) (p auth.PendingLogin, err error) {
+func pendingKey(kind, token string) string { return digest(kind + "\x00" + token) }
+
+func scanPending(row *sql.Row, now time.Time) (p auth.Pending, err error) {
 	var expires int64
-	err = s.write(ctx, func(tx *txn) error {
-		return tx.QueryRowContext(ctx, "DELETE FROM oidc_logins WHERE state = ? RETURNING nonce, verifier, link_user_id, expires_at",
-			digest(state)).Scan(&p.Nonce, &p.Verifier, &p.LinkUserID, &expires)
-	})
-	p.Expires = time.Unix(expires, 0)
+	err = translate(row.Scan(&p.Kind, &p.UserID, &p.Data, &expires))
+	if p.Expires = time.Unix(expires, 0); err == nil && !now.Before(p.Expires) {
+		return auth.Pending{}, ErrNotFound
+	}
 	return p, err
+}
+
+// TakePending returns what was started and removes it, so that it works only
+// once. What is unknown or too old gives ErrNotFound.
+func (s *Store) TakePending(ctx context.Context, kind, token string, now time.Time) (p auth.Pending, err error) {
+	// Looked up first, because anyone can send made-up tokens and only one
+	// write happens at a time.
+	if _, err := s.Pending(ctx, kind, token, now); err != nil {
+		return p, err
+	}
+	err = s.write(ctx, func(tx *txn) error {
+		p, err = scanPending(tx.QueryRowContext(ctx, "DELETE FROM pending WHERE key = ? RETURNING kind, user_id, data, expires_at", pendingKey(kind, token)), now)
+		return err
+	})
+	return p, err
+}
+
+// Pending returns what was started and keeps it.
+func (s *Store) Pending(ctx context.Context, kind, token string, now time.Time) (auth.Pending, error) {
+	return scanPending(s.r.QueryRowContext(ctx, "SELECT kind, user_id, data, expires_at FROM pending WHERE key = ?", pendingKey(kind, token)), now)
 }

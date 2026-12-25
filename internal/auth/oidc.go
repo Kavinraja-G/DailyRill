@@ -46,7 +46,7 @@ type Identity struct {
 
 type OIDC struct {
 	cfg     OIDCConfig
-	pending Pending
+	pending PendingStore
 	client  *http.Client
 	now     func() time.Time
 
@@ -54,23 +54,26 @@ type OIDC struct {
 	provider *oidc.Provider
 }
 
-// PendingLogin is what must be remembered while someone is at the provider.
-type PendingLogin struct {
-	Nonce, Verifier string
-	LinkUserID      int64
-	Expires         time.Time
+// Pending is what one request starts and a later one finishes.
+type Pending struct {
+	Kind    string
+	UserID  int64 // 0 if not known yet
+	Data    string
+	Expires time.Time
 }
 
-// Pending keeps started logins by their state. Taking one removes it, and gives
-// an error if there is none. The database does this, because the way back from
-// the provider may lead to another copy of the server.
-type Pending interface {
-	SavePending(ctx context.Context, state string, p PendingLogin, now time.Time) error
-	TakePending(ctx context.Context, state string) (PendingLogin, error)
+// PendingStore keeps them by a token that only the browser knows. Taking one
+// removes it, and gives an error if there is none or it is too old. The database
+// does this, because the later request may reach another copy of the server.
+type PendingStore interface {
+	SavePending(ctx context.Context, token string, p Pending, now time.Time) error
+	TakePending(ctx context.Context, kind, token string, now time.Time) (Pending, error)
 }
+
+const pendingOIDC = "oidc"
 
 // NewOIDC does no network I/O; the provider is discovered on first use.
-func NewOIDC(cfg OIDCConfig, pending Pending) *OIDC {
+func NewOIDC(cfg OIDCConfig, pending PendingStore) *OIDC {
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = []string{oidc.ScopeOpenID, "profile", "email"}
 	} else if !slices.Contains(cfg.Scopes, oidc.ScopeOpenID) {
@@ -88,7 +91,8 @@ func NewOIDC(cfg OIDCConfig, pending Pending) *OIDC {
 }
 
 // Start begins a login and returns where to send the browser, plus the state to keep in its cookie.
-func (o *OIDC) Start(ctx context.Context, linkUserID int64) (redirectURL, state string, err error) {
+// With ask, the provider shall not let someone through just because they are still logged in there.
+func (o *OIDC) Start(ctx context.Context, linkUserID int64, ask bool) (redirectURL, state string, err error) {
 	provider, err := o.discover(ctx)
 	if err != nil {
 		return "", "", err
@@ -103,21 +107,26 @@ func (o *OIDC) Start(ctx context.Context, linkUserID int64) (redirectURL, state 
 	}
 	verifier := oauth2.GenerateVerifier()
 	now := o.now()
-	login := PendingLogin{Nonce: nonce, Verifier: verifier, LinkUserID: linkUserID, Expires: now.Add(pendingTTL)}
+	login := Pending{Kind: pendingOIDC, UserID: linkUserID, Data: nonce + " " + verifier, Expires: now.Add(pendingTTL)}
 	if err := o.pending.SavePending(ctx, state, login, now); err != nil {
 		return "", "", err
 	}
-	redirectURL = o.oauthConfig(provider).AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
+	options := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if ask {
+		options = append(options, oauth2.SetAuthURLParam("prompt", "login"))
+	}
+	redirectURL = o.oauthConfig(provider).AuthCodeURL(state, options...)
 	return redirectURL, state, nil
 }
 
 // Finish completes the login started with state.
 func (o *OIDC) Finish(ctx context.Context, browserState, state, code string) (*Identity, error) {
 	// Taken before any check so a state cannot be tried twice.
-	login, err := o.pending.TakePending(ctx, state)
-	if err != nil || subtle.ConstantTimeCompare([]byte(browserState), []byte(state)) != 1 || !o.now().Before(login.Expires) {
+	login, err := o.pending.TakePending(ctx, pendingOIDC, state, o.now())
+	if err != nil || subtle.ConstantTimeCompare([]byte(browserState), []byte(state)) != 1 {
 		return nil, ErrBadState
 	}
+	nonce, verifier, _ := strings.Cut(login.Data, " ")
 	if code == "" {
 		return nil, fmt.Errorf("%w: no authorization code", ErrExchange)
 	}
@@ -127,7 +136,7 @@ func (o *OIDC) Finish(ctx context.Context, browserState, state, code string) (*I
 	}
 	ctx = oidc.ClientContext(ctx, o.client)
 
-	token, err := o.oauthConfig(provider).Exchange(ctx, code, oauth2.VerifierOption(login.Verifier))
+	token, err := o.oauthConfig(provider).Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		// The underlying error carries the response body, which may echo secrets.
 		var re *oauth2.RetrieveError
@@ -144,7 +153,7 @@ func (o *OIDC) Finish(ctx context.Context, browserState, state, code string) (*I
 	if err != nil {
 		return nil, fmt.Errorf("%w: verify ID token: %v", ErrExchange, err)
 	}
-	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(login.Nonce)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(idToken.Nonce), []byte(nonce)) != 1 {
 		return nil, fmt.Errorf("%w: nonce mismatch", ErrExchange)
 	}
 	if idToken.Subject == "" {
@@ -166,7 +175,7 @@ func (o *OIDC) Finish(ctx context.Context, browserState, state, code string) (*I
 		Subject:    idToken.Subject,
 		Email:      stringClaim(claims, "email"),
 		Groups:     groupsClaim(claims[o.cfg.GroupsClaim]),
-		LinkUserID: login.LinkUserID,
+		LinkUserID: login.UserID,
 	}
 	id.EmailVerified = id.Email != "" && (claims["email_verified"] == true || claims["email_verified"] == "true")
 	id.Username = stringClaim(claims, "preferred_username")

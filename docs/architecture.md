@@ -30,7 +30,7 @@ flowchart LR
 | `internal/store` | All SQL, migrations, backups | HTTP |
 | `internal/scheduler` | Which feed to fetch when; saving results | HTTP, SQL |
 | `internal/feed` | Download, parse and sanitise one feed; find a site's feeds and icon | The database |
-| `internal/auth` | Password hashing, tokens, login throttling, the OIDC exchange | HTTP handlers, the database |
+| `internal/auth` | Passwords, tokens, app codes, passkeys, the secret key, the OIDC exchange | HTTP handlers, the database |
 | `internal/events` | Tells other parts what happened | Who listens |
 | `internal/pgtest` | Lets tests run on Postgres | |
 | `internal/opml` | Reads and writes OPML | |
@@ -65,7 +65,7 @@ All servers answer requests. The one that holds a lock in Postgres is the leader
 
 Events travel through Postgres (`Notify` and `Listen`), so a browser on server B hears what server A fetched. Events may get lost when a connection breaks. That is why they only say "look again" and never carry data that someone relies on.
 
-**Nothing that matters may live only in one server's memory.** The next request may reach another server, and this one may be gone. Login attempts and pending OIDC logins are in the database for that reason. Limits that protect the server itself, such as hashing two passwords at a time, stay in memory.
+**Nothing that matters may live only in one server's memory.** The next request may reach another server, and this one may be gone. Login attempts and unfinished logins are in the database for that reason. Limits that protect the server itself, such as hashing two passwords at a time, stay in memory.
 
 With SQLite there is exactly one server. It runs the same code, and is always the leader.
 
@@ -102,6 +102,7 @@ Lists of any length stay fast because only visible rows exist on the page. Row h
 | Another client API, such as Google Reader | Add a package beside `internal/api` that calls the same store methods |
 | Webhooks or plugins | Subscribe to `internal/events`. It only sends events per user today; add a way to subscribe to all |
 | More speed for writing | Allow parallel writes on Postgres. Today `write` in `internal/store/store.go` lets one transaction write at a time, over all servers, and much code relies on that |
-| Another way to log in | Verify the person, then call `startSession`, as the password and OIDC handlers do |
+| Another way to log in | Verify the person, then call `finishLogin` (`internal/api/security.go`). If it is no stronger than a password, ask for the second step first, as `login` does |
+| A route that changes what protects accounts | Give it the check `fresh` in `internal/api/server.go`, write "(recent login)" in its summary in `api/openapi.yaml`, and call it through `sure` in `web/src/lib/api.ts` |
 
 We add an interface when a second implementation arrives, not before.

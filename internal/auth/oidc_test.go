@@ -138,7 +138,7 @@ func (p *fakeProvider) client(cfg OIDCConfig) *OIDC {
 
 func login(t *testing.T, p *fakeProvider, o *OIDC) (*Identity, error) {
 	t.Helper()
-	redirect, state, err := o.Start(context.Background(), 0)
+	redirect, state, err := o.Start(context.Background(), 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func login(t *testing.T, p *fakeProvider, o *OIDC) (*Identity, error) {
 func TestOIDCSuccess(t *testing.T) {
 	p := newFakeProvider(t)
 	o := p.client(OIDCConfig{})
-	redirect, state, err := o.Start(context.Background(), 42)
+	redirect, state, err := o.Start(context.Background(), 42, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestOIDCBadCode(t *testing.T) {
 	p := newFakeProvider(t)
 	o := p.client(OIDCConfig{})
 	for _, code := range []string{"", "secret-code"} {
-		_, state, err := o.Start(context.Background(), 0)
+		_, state, err := o.Start(context.Background(), 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +220,7 @@ func TestOIDCState(t *testing.T) {
 	p := newFakeProvider(t)
 	o := p.client(OIDCConfig{})
 	start := func() (state, code string) {
-		redirect, state, err := o.Start(ctx, 0)
+		redirect, state, err := o.Start(ctx, 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -255,7 +255,7 @@ func TestOIDCProviderRecovers(t *testing.T) {
 	p := newFakeProvider(t)
 	p.down = true
 	o := p.client(OIDCConfig{})
-	if _, _, err := o.Start(context.Background(), 0); !errors.Is(err, ErrExchange) {
+	if _, _, err := o.Start(context.Background(), 0, false); !errors.Is(err, ErrExchange) {
 		t.Fatalf("got %v", err)
 	}
 	p.mu.Lock()
@@ -341,17 +341,17 @@ func TestSignupAllowed(t *testing.T) {
 }
 
 // memory stands in for the database.
-type memory map[string]PendingLogin
+type memory map[string]Pending
 
-func (m memory) SavePending(_ context.Context, state string, p PendingLogin, _ time.Time) error {
-	m[state] = p
+func (m memory) SavePending(_ context.Context, token string, p Pending, _ time.Time) error {
+	m[token] = p
 	return nil
 }
 
-func (m memory) TakePending(_ context.Context, state string) (PendingLogin, error) {
-	p, ok := m[state]
-	delete(m, state)
-	if !ok {
+func (m memory) TakePending(_ context.Context, kind, token string, now time.Time) (Pending, error) {
+	p, ok := m[token]
+	delete(m, token)
+	if !ok || p.Kind != kind || !now.Before(p.Expires) {
 		return p, errors.New("unknown")
 	}
 	return p, nil

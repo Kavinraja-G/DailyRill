@@ -3,10 +3,8 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,7 +29,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) error {
 		oidc = map[string]string{"name": s.Config.OIDCName}
 	}
 	return writeJSON(w, http.StatusOK, map[string]any{
-		"version": s.Version, "setup_required": !has, "password_login": s.Config.PasswordLogin, "oidc": oidc,
+		"version": s.Version, "setup_required": !has, "password_login": s.Config.PasswordLogin, "oidc": oidc, "passkeys": s.passkeysOn(),
 	})
 }
 
@@ -104,11 +102,8 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	defer release()
 	// Counted before the slow check, so parallel guesses all count.
-	if wait, err := s.Store.Attempt(r.Context(), key, time.Now()); err != nil {
+	if err := s.guess(w, r, key, store.PasswordLimits, ""); err != nil {
 		return err
-	} else if wait > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		return &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many attempts. Try again in " + wait.Round(time.Second).String() + "."}
 	}
 	u, err := s.Store.UserByName(r.Context(), strings.TrimSpace(in.Username))
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -124,10 +119,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Store.ForgetAttempts(r.Context(), key); err != nil {
 		return err
 	}
-	if err := s.startSession(w, r, u); err != nil {
-		return err
+	if u.TwoFactor {
+		return s.askSecond(w, r, u)
 	}
-	return s.writeMe(w, r, http.StatusOK, u)
+	return s.finishLogin(w, r, u)
 }
 
 // takeSlot waits until one of the slots is free.
@@ -145,7 +140,8 @@ func (s *server) startSession(w http.ResponseWriter, r *http.Request, u store.Us
 	if err != nil {
 		return err
 	}
-	if err := s.Store.CreateSession(r.Context(), hash, u.ID, sessionTTL); err != nil {
+	if err := s.Store.CreateSession(r.Context(), store.NewSession{TokenHash: hash, Replaces: tokenHash(r), UserID: u.ID, TTL: sessionTTL,
+		Browser: r.UserAgent(), Address: s.clientIP(r)}); err != nil {
 		return err
 	}
 	s.setCookie(w, r, sessionCookie, token, sessionTTL)
@@ -167,16 +163,23 @@ func tokenHash(r *http.Request) []byte {
 	return auth.HashToken(c.Value)
 }
 
-func (s *server) currentUser(r *http.Request) (store.User, error) {
+func (s *server) currentUser(r *http.Request) (store.User, store.Session, error) {
 	hash := tokenHash(r)
 	if hash == nil {
-		return store.User{}, errLoggedOut
+		return store.User{}, store.Session{}, errLoggedOut
 	}
-	u, err := s.Store.SessionUser(r.Context(), hash)
+	u, session, err := s.Store.SessionUser(r.Context(), hash)
 	if errors.Is(err, store.ErrNotFound) {
-		return u, errLoggedOut
+		return u, session, errLoggedOut
+	} else if err != nil {
+		return u, session, err
 	}
-	return u, err
+	if time.Since(session.LastSeenAt) > time.Hour { // often enough for the list of devices
+		if err := s.Store.SawSession(r.Context(), session.ID, s.clientIP(r)); err != nil {
+			s.Log.Warn("could not note that a session is in use", "error", err)
+		}
+	}
+	return u, session, nil
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -188,32 +191,50 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request, _ store.User) er
 	return nil
 }
 
+// oidcStart begins a login. With again=1 it is for someone who confirms who they
+// are, so the provider shall ask them.
 func (s *server) oidcStart(w http.ResponseWriter, r *http.Request) error {
 	if s.OIDC == nil {
 		return store.ErrNotFound
 	}
-	var linkTo int64
-	if r.URL.Query().Get("link") == "1" {
-		u, err := s.currentUser(r)
-		if err != nil {
-			return err
-		}
-		linkTo = u.ID
+	target, err := s.startOIDC(w, r, 0, r.URL.Query().Get("again") == "1")
+	if errors.Is(err, errProvider) {
+		loginFailed(w, r, "provider_unavailable")
+		return nil
+	} else if err != nil {
+		return err
 	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+	return nil
+}
+
+var errProvider = &apiError{http.StatusBadGateway, "provider_unavailable", "The login provider cannot be reached right now. Try again in a moment."}
+
+func (s *server) startOIDC(w http.ResponseWriter, r *http.Request, linkTo int64, ask bool) (target string, err error) {
 	release, err := takeSlot(r, s.oidcStarts)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	target, state, err := s.OIDC.Start(r.Context(), linkTo, ask)
+	if err != nil {
+		s.Log.Error("could not reach the OIDC provider", "error", err)
+		return "", errProvider
+	}
+	s.setCookie(w, r, stateCookie, state, 10*time.Minute)
+	return target, nil
+}
+
+// linkOIDC connects the provider to the account, which makes it a way to log in.
+func (s *server) linkOIDC(w http.ResponseWriter, r *http.Request, u store.User) error {
+	if s.OIDC == nil {
+		return store.ErrNotFound
+	}
+	target, err := s.startOIDC(w, r, u.ID, false)
 	if err != nil {
 		return err
 	}
-	defer release()
-	target, state, err := s.OIDC.Start(r.Context(), linkTo)
-	if err != nil {
-		s.Log.Error("could not reach the OIDC provider", "error", err)
-		loginFailed(w, r, "provider_unavailable")
-		return nil
-	}
-	s.setCookie(w, r, stateCookie, state, 10*time.Minute)
-	http.Redirect(w, r, target, http.StatusSeeOther)
-	return nil
+	return writeJSON(w, http.StatusOK, map[string]string{"url": target})
 }
 
 func loginFailed(w http.ResponseWriter, r *http.Request, code string) {
@@ -242,7 +263,7 @@ func (s *server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 	}
 	if id.LinkUserID != 0 {
 		// The same person must still be logged in when they come back.
-		if u, err := s.currentUser(r); err != nil || u.ID != id.LinkUserID {
+		if u, _, err := s.currentUser(r); err != nil || u.ID != id.LinkUserID {
 			loginFailed(w, r, "login_failed")
 			return nil
 		}
@@ -276,10 +297,14 @@ func (s *server) oidcCallback(w http.ResponseWriter, r *http.Request) error {
 		loginFailed(w, r, "account_disabled")
 		return nil
 	}
+	next := "/"
+	if before, _, err := s.currentUser(r); err == nil && before.ID == u.ID {
+		next = "/?settings=security" // they came from there to confirm who they are
+	}
 	if err := s.startSession(w, r, u); err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 	return nil
 }
 
@@ -311,46 +336,21 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request, u store.
 	return writeJSON(w, http.StatusOK, settings)
 }
 
+// changePassword does not ask for the current one, because the route wants a
+// login from the last minutes. That also works for people who have none yet.
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request, u store.User) error {
 	var in struct {
-		Current string `json:"current_password"`
-		New     string `json:"new_password"`
+		New string `json:"new_password"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
-	}
-	if u.HasPassword {
-		key := "password\x00" + strconv.FormatInt(u.ID, 10)
-		release, err := takeSlot(r, s.logins)
-		if err != nil {
-			return err
-		}
-		defer release()
-		if wait, err := s.Store.Attempt(r.Context(), key, time.Now()); err != nil {
-			return err
-		} else if wait > 0 {
-			return &apiError{http.StatusTooManyRequests, "too_many_attempts", "Too many attempts. Try again later."}
-		}
-		ok, err := auth.VerifyPassword(r.Context(), u.PasswordHash, in.Current)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return &apiError{http.StatusForbidden, "wrong_password", "Your current password is wrong."}
-		}
-		if err := s.Store.ForgetAttempts(r.Context(), key); err != nil {
-			return err
-		}
 	}
 	hash, err := s.hash(r, in.New, u.Username)
 	if err != nil {
 		return err
 	}
-	if _, err := s.Store.UpdateUser(r.Context(), u.ID, store.UserUpdate{PasswordHash: &hash, KeepSession: tokenHash(r)}); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	_, err = s.Store.UpdateUser(r.Context(), u.ID, store.UserUpdate{PasswordHash: &hash, KeepSession: tokenHash(r)})
+	return done(w, err)
 }
 
 func (s *server) listUsers(w http.ResponseWriter, r *http.Request, _ store.User) error {
@@ -395,11 +395,19 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request, me store.Use
 		Password *string `json:"password"`
 		IsAdmin  *bool   `json:"is_admin"`
 		Disabled *bool   `json:"disabled"`
+		// TwoFactor can only be turned off, for someone who lost their phone.
+		TwoFactor *bool `json:"two_factor"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
 	up := store.UserUpdate{IsAdmin: in.IsAdmin, Disabled: in.Disabled}
+	if in.TwoFactor != nil {
+		if *in.TwoFactor || id == me.ID {
+			return badRequest("Everyone turns two-factor login on for themselves. Change your own under Settings > Security.")
+		}
+		up.NoTwoFactor = true
+	}
 	if in.Password != nil {
 		if id == me.ID {
 			return badRequest("Change your own password under your account, where your current one is checked.")

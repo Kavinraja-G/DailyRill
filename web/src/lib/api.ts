@@ -14,6 +14,7 @@ export type Feed = S['Feed'];
 export type Article = S['Article'];
 export type ArticleDetail = S['ArticleDetail'];
 export type Backups = S['Backups'];
+export type Security = S['Security'];
 export type Imported = S['Imported'];
 
 export class ApiError extends Error {
@@ -34,6 +35,12 @@ export function whenLoggedOut(fn: () => void) {
 	onLoggedOut = fn;
 }
 
+let onUnsure = (): Promise<void> => Promise.reject(new Error('Log in again.'));
+/** fn lets the person log in again, and fails if they do not want to. */
+export function whenUnsure(fn: () => Promise<void>) {
+	onUnsure = fn;
+}
+
 const unreachable = () =>
 	new ApiError('unreachable', 'The server cannot be reached. Check your connection and try again.');
 
@@ -52,6 +59,17 @@ async function ok<T>(call: Promise<{ data?: T; error?: unknown; response: Respon
 	return res.data as T;
 }
 
+/** For what the server only does after a login from the last minutes. */
+async function sure<T>(call: () => Parameters<typeof ok<T>>[0]): Promise<T> {
+	try {
+		return await ok(call());
+	} catch (e) {
+		if ((e as ApiError).code !== 'confirm_needed') throw e;
+		await onUnsure();
+		return ok(call());
+	}
+}
+
 const id = (id: number) => ({ params: { path: { id } } });
 type Query<P extends keyof paths> = paths[P] extends { get: { parameters: { query?: infer Q } } } ? Q : never;
 export type ArticleFilter = NonNullable<Query<'/articles'>>;
@@ -61,10 +79,25 @@ export const api = {
 	setup: (username: string, password: string) => ok(client.POST('/setup', { body: { username, password } })),
 	login: (username: string, password: string) => ok(client.POST('/session', { body: { username, password } })),
 	logout: () => ok(client.DELETE('/session')),
-	oidcURL: (link = false) => `${base()}/auth/oidc/start${link ? '?link=1' : ''}`,
+	secondStep: (body: { code?: string; recovery_code?: string }) => ok(client.POST('/session/second-step', { body })),
+	startPasskeyLogin: () => ok(client.POST('/session/passkey/start')),
+	passkeyLogin: (credential: Record<string, unknown>) => ok(client.POST('/session/passkey', { body: credential })),
+	/** With again, the provider asks who it is, even if someone is logged in there. */
+	oidcURL: (again = false) => `${base()}/auth/oidc/start${again ? '?again=1' : ''}`,
+	linkOIDC: async () => (await sure(() => client.POST('/me/oidc'))).url,
 	me: () => ok(client.GET('/me')),
-	changePassword: (new_password: string, current_password?: string) =>
-		ok(client.PUT('/me/password', { body: { new_password, current_password } })),
+	security: () => ok(client.GET('/me/security')),
+	changePassword: (new_password: string) => sure<void>(() => client.PUT('/me/password', { body: { new_password } })),
+	startApp: () => sure(() => client.POST('/me/app')),
+	confirmApp: async (code: string) => (await sure(() => client.POST('/me/app/confirm', { body: { code } }))).recovery_codes,
+	removeApp: () => sure<void>(() => client.DELETE('/me/app')),
+	newRecoveryCodes: async () => (await sure(() => client.POST('/me/recovery-codes'))).recovery_codes,
+	startPasskey: () => sure(() => client.POST('/me/passkeys/start')),
+	addPasskey: async (name: string, credential: Record<string, unknown>) =>
+		(await sure(() => client.POST('/me/passkeys', { body: { name, credential } }))).recovery_codes,
+	removePasskey: (passkey: number) => sure<void>(() => client.DELETE('/me/passkeys/{id}', id(passkey))),
+	endSession: (device: number) => ok(client.DELETE('/me/sessions/{id}', id(device))),
+	endOtherSessions: () => ok(client.DELETE('/me/sessions')),
 
 	saveSettings: (changes: Partial<Settings>) => ok(client.PATCH('/me/settings', { body: changes })),
 
@@ -119,10 +152,10 @@ export const api = {
 
 	users: async () => (await ok(client.GET('/users'))).users,
 	createUser: (username: string, password: string, is_admin: boolean) =>
-		ok(client.POST('/users', { body: { username, password, is_admin } })),
-	updateUser: (user: number, body: { password?: string; is_admin?: boolean; disabled?: boolean }) =>
-		ok(client.PATCH('/users/{id}', { ...id(user), body })),
-	deleteUser: (user: number) => ok(client.DELETE('/users/{id}', id(user))),
+		sure(() => client.POST('/users', { body: { username, password, is_admin } })),
+	updateUser: (user: number, body: { password?: string; is_admin?: boolean; disabled?: boolean; two_factor?: false }) =>
+		sure(() => client.PATCH('/users/{id}', { ...id(user), body })),
+	deleteUser: (user: number) => sure<void>(() => client.DELETE('/users/{id}', id(user))),
 	backups: () => ok(client.GET('/admin/backups')),
 	backUp: () => ok(client.POST('/admin/backups')),
 

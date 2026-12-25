@@ -11,9 +11,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kavinraja-G/DailyRill/internal/auth"
 	"github.com/Kavinraja-G/DailyRill/internal/events"
 	"github.com/Kavinraja-G/DailyRill/internal/feed"
+	"github.com/Kavinraja-G/DailyRill/internal/store"
 )
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
 
 func TestIsolation(t *testing.T) {
 	t.Parallel()
@@ -43,11 +52,16 @@ func TestIsolation(t *testing.T) {
 	aArticle := e.articles(alice, "").Articles[0].ID
 	e.call(alice, "PATCH", fmt.Sprintf("/articles/%d", aArticle), `{"starred":true}`, 204)
 	e.check(e.d.Store.SaveIcon(ctx, aFeed, &feed.Icon{ContentType: "image/png", Data: []byte("SECRET")}, time.Now()))
+	aHash := auth.HashToken(alice)
+	_, err := e.d.Store.AddPasskey(ctx, a.ID, store.Passkey{Name: "SECRET phone", CredentialID: []byte("id"), Credential: "{}"}, nil, aHash)
+	e.check(err)
+	aPasskey := must(e.d.Store.SecondFactor(ctx, a.ID)).Passkeys[0].ID
+	aSession := must(e.d.Store.Sessions(ctx, a.ID))[0].ID
 	bCursor := decode[struct{ Cursor string }](t, e.call(bob, "GET", "/changes", "", 200)).Cursor
 
 	snapshot := func() (out string) {
 		t.Helper()
-		for _, path := range []string{"/folders", "/feeds", "/articles", "/articles?starred=true", "/changes", "/opml", fmt.Sprintf("/articles/%d", aArticle)} {
+		for _, path := range []string{"/folders", "/feeds", "/articles", "/articles?starred=true", "/changes", "/opml", "/me/security", fmt.Sprintf("/articles/%d", aArticle)} {
 			body := e.call(alice, "GET", path, "", 200)
 			// max_id and the changes cursor count writes by everyone.
 			if path == "/changes" {
@@ -78,6 +92,8 @@ func TestIsolation(t *testing.T) {
 		{"GET /articles", "/articles?folder_id=%A", ""},
 		{"GET /articles", "/articles?folder_id=%A&q=SECRET", ""},
 		{"GET /articles", "/articles?feed_id=%F&q=%22", ""},
+		{"DELETE /me/passkeys/{id}", fmt.Sprintf("/me/passkeys/%d", aPasskey), ""},
+		{"DELETE /me/sessions/{id}", fmt.Sprintf("/me/sessions/%d", aSession), ""},
 		{"GET /articles/{id}", "/articles/%X", ""},
 		{"PATCH /articles/{id}", "/articles/%X", `{"read":true,"starred":false}`},
 		{"POST /articles/mark-read", "/articles/mark-read", `{"max_id":1000000,"feed_id":%F}`},
@@ -103,13 +119,14 @@ func TestIsolation(t *testing.T) {
 	// Actions without an id must stay within the caller's account.
 	e.call(bob, "POST", "/articles/mark-read", `{"max_id":1000000}`, 200)
 	e.call(bob, "POST", "/feeds/refresh", "", 202)
+	e.call(bob, "DELETE", "/me/sessions", "", 204)
 	if after := snapshot(); after != before {
 		t.Errorf("alice's data changed:\n%s\n%s", before, after)
 	}
 
 	e.call(alice, "DELETE", fmt.Sprintf("/feeds/%d", aSpare), "", 204)
 	for _, path := range []string{"/folders", "/feeds", "/articles", "/articles?q=SECRET", "/articles?starred=true",
-		"/articles?unread=true", "/articles?order=oldest", "/changes", "/opml"} {
+		"/articles?unread=true", "/articles?order=oldest", "/changes", "/opml", "/me/security"} {
 		if body := e.call(bob, "GET", path, "", 200); strings.Contains(body, "SECRET") {
 			t.Errorf("bob sees alice's data at %s: %s", path, body)
 		}

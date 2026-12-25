@@ -142,7 +142,7 @@ func TestCookiesAndSessions(t *testing.T) {
 	one, two, three := signIn(), signIn(), signIn()
 	e.call(one, "DELETE", "/session", "", 204)
 	e.call(one, "GET", "/me", "", 401)
-	e.call(two, "PUT", "/me/password", `{"current_password":"long enough password","new_password":"another long password"}`, 204)
+	e.call(two, "PUT", "/me/password", `{"new_password":"another long password"}`, 204)
 	e.call(two, "GET", "/me", "", 200)
 	e.call(three, "GET", "/me", "", 401)
 }

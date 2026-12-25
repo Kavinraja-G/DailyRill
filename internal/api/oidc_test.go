@@ -161,6 +161,29 @@ func (b *browser) toCallback(query string) string {
 	return callback
 }
 
+// linkCallback does the same for connecting the provider to an account.
+func (b *browser) linkCallback() string {
+	b.t.Helper()
+	res, err := b.Post(b.app+"/api/v1/me/oidc", "application/json", nil)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var to struct{ URL string }
+	if json.NewDecoder(res.Body).Decode(&to); res.StatusCode != 200 {
+		b.t.Fatal("link:", res.StatusCode)
+	}
+	_, callback := b.visit(to.URL)
+	return callback
+}
+
+func (b *browser) link(want string) {
+	b.t.Helper()
+	if _, to := b.visit(b.linkCallback()); to != want {
+		b.t.Fatalf("callback redirected to %q, want %q", to, want)
+	}
+}
+
 func (b *browser) signIn(query, want string) {
 	b.t.Helper()
 	if _, to := b.visit(b.toCallback(query)); to != want {
@@ -245,31 +268,45 @@ func TestOIDCFlow(t *testing.T) {
 	}
 
 	// Linking.
-	if status, _ := e.browser("").visit(e.app + "/api/v1/auth/oidc/start?link=1"); status != 401 {
-		t.Error("link without a session:", status)
-	}
 	e.p.who("sub-bob", "someone")
 	bob := e.browser(bobToken)
-	bob.signIn("?link=1", "/?settings=account")
+	bob.link("/?settings=account")
 	fresh := e.browser("")
 	fresh.signIn("", "/")
 	if _, name := fresh.me(); name != "bob" {
 		t.Error("linked identity signs in as", name)
 	}
 	carol := e.browser(carolToken)
-	carol.signIn("?link=1", "/?settings=account&error=already_linked")
+	carol.link("/?settings=account&error=already_linked")
 	if u, err := e.d.Store.UserByIdentity(ctx, e.p.URL, "sub-bob"); err != nil || u.Username != "bob" {
 		t.Error("identity moved:", u.Username, err)
 	}
 	// Logged out between start and callback.
 	e.p.who("sub-carol", "carol")
-	pending := carol.toCallback("?link=1")
+	pending := carol.linkCallback()
 	e.call(carolToken, "DELETE", "/session", "", 204)
 	if _, to := carol.visit(pending); to != "/login?error=login_failed" {
 		t.Error("linked without a session:", to)
 	}
 	if _, err := e.d.Store.UserByIdentity(ctx, e.p.URL, "sub-carol"); err == nil {
 		t.Error("identity was linked")
+	}
+
+	// Confirming who they are: the provider must ask, and they get a new session.
+	e.srv.freshLogin = 0
+	e.call(bobToken, "POST", "/me/oidc", "", 403)
+	start := func(query string) string {
+		_, provider := e.browser("").visit(e.app + "/api/v1/auth/oidc/start" + query)
+		return provider
+	}
+	if !strings.Contains(start("?again=1"), "prompt=login") || strings.Contains(start(""), "prompt") {
+		t.Error("the provider is not asked to confirm, or always is")
+	}
+	e.p.who("sub-bob", "someone")
+	bob.signIn("?again=1", "/?settings=security")
+	e.call(bobToken, "GET", "/me", "", 401)
+	if _, name := bob.me(); name != "bob" {
+		t.Error("confirmed as", name)
 	}
 
 	// A disabled account gets no session.

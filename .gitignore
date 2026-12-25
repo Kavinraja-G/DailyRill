@@ -57,3 +57,4 @@ go.work.sum
 # Passwords for compose.postgres.yaml
 /postgres_password.txt
 /database_url.txt
+/secret_key.txt

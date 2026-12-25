@@ -8,6 +8,10 @@ info:
     Browsers authenticate with the `dailyrill_session` cookie. State-changing
     requests from another origin are rejected. All times are RFC 3339 in UTC.
     Lists are paged with opaque cursors: pass `next_cursor` back unchanged.
+
+    Routes marked "(recent login)" change what protects accounts. If the last
+    login is more than 10 minutes ago, they answer 403 with the code
+    `confirm_needed`. Log in again in the same browser and repeat the request.
 servers:
   - url: /api/v1
 security:
@@ -38,6 +42,18 @@ paths:
       requestBody: { $ref: "#/components/requestBodies/Credentials" }
       responses:
         "200": { $ref: "#/components/responses/Me" }
+        "202":
+          description: The password is right, but the account wants a second step within 5 minutes. A recovery code always works
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [second_step]
+                properties:
+                  second_step:
+                    type: object
+                    required: [app, passkey]
+                    properties: { app: { type: boolean }, passkey: { type: boolean } }
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
@@ -47,13 +63,52 @@ paths:
       responses:
         "204": { description: Logged out }
         default: { $ref: "#/components/responses/Error" }
+  /session/second-step:
+    post:
+      operationId: secondStep
+      summary: Finish a login that answered 202, with one of the two codes
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string, description: From the authenticator app. Works once }
+                recovery_code: { type: string, description: Works once }
+      responses:
+        "200": { $ref: "#/components/responses/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /session/passkey/start:
+    post:
+      operationId: startPasskeyLogin
+      summary: Begin a login with a passkey, which needs neither username nor password
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/PasskeyOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /session/passkey:
+    post:
+      operationId: passkeyLogin
+      summary: Finish a login with a passkey. Also works as the second step
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/BrowserCredential" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /auth/oidc/start:
     get:
       operationId: oidcStart
       summary: Redirect the browser to the identity provider
       security: []
       parameters:
-        - { name: link, in: query, description: "Set to 1 while logged in to connect the provider to the current account", schema: { type: string, enum: ["1"] } }
+        - { name: again, in: query, description: "Set to 1 to have the provider ask who it is, even if someone is logged in there", schema: { type: string, enum: ["1"] } }
       responses:
         "303": { description: Redirect to the identity provider }
   /auth/oidc/callback:
@@ -78,7 +133,7 @@ paths:
   /me/password:
     put:
       operationId: changePassword
-      summary: Change your password and log out every other session
+      summary: Change your password and log out every other session (recent login)
       requestBody:
         required: true
         content:
@@ -87,10 +142,116 @@ paths:
               type: object
               required: [new_password]
               properties:
-                current_password: { type: string, description: Required if the account already has a password }
                 new_password: { type: string, minLength: 12, maxLength: 256, description: Passwords that are easy to guess are refused }
       responses:
         "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
+  /me/security:
+    get:
+      operationId: getSecurity
+      summary: How your account is protected, and where it is logged in
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Security" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /me/oidc:
+    post:
+      operationId: linkOIDC
+      summary: Connect the login provider to your account (recent login)
+      responses:
+        "200": { description: Where to send the browser, content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /me/app:
+    post:
+      operationId: startApp
+      summary: Get a secret for an authenticator app (recent login)
+      responses:
+        "200":
+          description: Counts only after it is confirmed with a code
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, url, qr]
+                properties:
+                  secret: { type: string, description: For typing it in }
+                  url: { type: string, description: What the QR code says }
+                  qr: { type: string, description: The QR code as the address of an image }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeApp
+      summary: Stop using the authenticator app (recent login)
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /me/app/confirm:
+    post:
+      operationId: confirmApp
+      summary: Start using the app, with a first code from it (recent login)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/RecoveryCodes" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/recovery-codes:
+    post:
+      operationId: newRecoveryCodes
+      summary: Replace all recovery codes (recent login)
+      responses:
+        "200": { $ref: "#/components/responses/RecoveryCodes" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/passkeys/start:
+    post:
+      operationId: startPasskey
+      summary: Begin adding a passkey (recent login)
+      responses:
+        "200": { $ref: "#/components/responses/PasskeyOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/passkeys:
+    post:
+      operationId: addPasskey
+      summary: Add the passkey that the browser made (recent login)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, credential]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                credential: { $ref: "#/components/schemas/BrowserCredential" }
+      responses:
+        "200": { $ref: "#/components/responses/RecoveryCodes" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/passkeys/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    delete:
+      operationId: removePasskey
+      summary: Remove a passkey (recent login)
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /me/sessions:
+    delete:
+      operationId: endOtherSessions
+      summary: Log out everywhere but in this browser
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Error" }
+  /me/sessions/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    delete:
+      operationId: endSession
+      summary: Log out one browser
+      responses:
+        "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /me/settings:
     patch:
@@ -137,7 +298,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       operationId: createUser
-      summary: Create an account (admin)
+      summary: Create an account (admin) (recent login)
       requestBody:
         required: true
         content:
@@ -156,7 +317,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/ID" }]
     patch:
       operationId: updateUser
-      summary: Change an account (admin). The last active admin cannot be demoted or disabled
+      summary: Change an account (admin) (recent login). The last active admin cannot be demoted or disabled
       requestBody:
         required: true
         content:
@@ -167,12 +328,13 @@ paths:
                 password: { type: string, minLength: 12, maxLength: 256, description: Passwords that are easy to guess are refused }
                 is_admin: { type: boolean }
                 disabled: { type: boolean }
+                two_factor: { type: boolean, enum: [false], description: "Removes app, passkeys and recovery codes of someone who lost them" }
       responses:
         "200": { $ref: "#/components/responses/User" }
         default: { $ref: "#/components/responses/Error" }
     delete:
       operationId: deleteUser
-      summary: Delete an account with all its feeds and articles (admin)
+      summary: Delete an account with all its feeds and articles (admin) (recent login)
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Error" }
@@ -476,6 +638,16 @@ components:
     User: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
     Folder: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Folder" } } } }
     Feed: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Feed" } } } }
+    RecoveryCodes:
+      description: The new recovery codes. They are shown only now. The list is empty if the old ones stay in use
+      content:
+        application/json:
+          schema: { type: object, required: [recovery_codes], properties: { recovery_codes: { type: array, items: { type: string } } } }
+    PasskeyOptions:
+      description: What the browser needs for its passkey functions. Finish within 5 minutes
+      content:
+        application/json:
+          schema: { type: object, required: [publicKey], properties: { publicKey: { type: object, additionalProperties: true } } }
   schemas:
     Error:
       type: object
@@ -489,15 +661,16 @@ components:
             message: { type: string, description: Plain English, safe to show }
     Status:
       type: object
-      required: [version, setup_required, password_login, oidc]
+      required: [version, setup_required, password_login, oidc, passkeys]
       properties:
         version: { type: string }
         setup_required: { type: boolean }
         password_login: { type: boolean }
+        passkeys: { type: boolean, description: "Off without HTTPS, without DAILYRILL_BASE_URL, or without password login" }
         oidc: { type: [object, "null"], required: [name], properties: { name: { type: string } } }
     User:
       type: object
-      required: [id, username, is_admin, disabled, has_password, oidc_linked, created_at]
+      required: [id, username, is_admin, disabled, has_password, oidc_linked, two_factor, created_at]
       properties:
         id: { type: integer, format: int64 }
         username: { type: string }
@@ -505,11 +678,46 @@ components:
         disabled: { type: boolean }
         has_password: { type: boolean }
         oidc_linked: { type: boolean }
+        two_factor: { type: boolean, description: On as soon as there is an app or a passkey }
         created_at: { type: string, format: date-time }
     Me:
       allOf:
         - $ref: "#/components/schemas/User"
         - { type: object, required: [settings], properties: { settings: { $ref: "#/components/schemas/Settings" } } }
+    Security:
+      type: object
+      required: [app, app_available, passkeys, passkeys_available, recovery_codes, sessions]
+      properties:
+        app: { type: boolean }
+        app_available: { type: boolean, description: Needs a secret key on the server }
+        passkeys:
+          type: array
+          items:
+            type: object
+            required: [id, name, created_at, last_used_at]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              created_at: { type: string, format: date-time }
+              last_used_at: { type: [string, "null"], format: date-time }
+        passkeys_available: { type: boolean }
+        recovery_codes: { type: integer, description: How many are left }
+        sessions:
+          type: array
+          items:
+            type: object
+            required: [id, created_at, last_seen_at, browser, address, current]
+            properties:
+              id: { type: integer, format: int64 }
+              created_at: { type: string, format: date-time }
+              last_seen_at: { type: string, format: date-time, description: To the hour }
+              browser: { type: string, description: The User-Agent }
+              address: { type: string }
+              current: { type: boolean }
+    BrowserCredential:
+      type: object
+      description: The answer of navigator.credentials, as its toJSON gives it
+      additionalProperties: true
     Settings:
       type: object
       required: [theme, accent, view, unread_only, typeface, text_size, text_width, remove_after_months]

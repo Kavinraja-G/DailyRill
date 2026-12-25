@@ -205,7 +205,7 @@ func TestUsers(t *testing.T) {
 	save(t, s, f.ID, item("1", "secretword", time.Now()))
 	gone := newFeed(t, s, bob.ID, "https://b.example/feed", nil)
 	check(t, s.DeleteFeed(ctx, bob.ID, gone.ID))
-	check(t, s.CreateSession(ctx, []byte("bob"), bob.ID, time.Hour))
+	check(t, s.CreateSession(ctx, NewSession{TokenHash: []byte("bob"), UserID: bob.ID, TTL: time.Hour}))
 	check(t, s.LinkIdentity(ctx, bob.ID, "iss", "sub"))
 	check(t, s.DeleteUser(ctx, bob.ID))
 	for _, table := range []string{"folders", "feeds", "articles", "article_contents", "sessions", "identities", "deleted_feeds"} {
@@ -227,16 +227,16 @@ func TestSessionsAndIdentities(t *testing.T) {
 	u := newUser(t, s, "alice", true)
 	v := newUser(t, s, "vic", false)
 	live := func(token string) bool {
-		_, err := s.SessionUser(ctx, []byte(token))
+		_, _, err := s.SessionUser(ctx, []byte(token))
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			t.Fatal(err)
 		}
 		return err == nil
 	}
 	for token, ttl := range map[string]time.Duration{"one": time.Hour, "two": time.Hour, "old": -time.Second} {
-		check(t, s.CreateSession(ctx, []byte(token), u.ID, ttl))
+		check(t, s.CreateSession(ctx, NewSession{TokenHash: []byte(token), UserID: u.ID, TTL: ttl}))
 	}
-	check(t, s.CreateSession(ctx, []byte("vic"), v.ID, time.Hour))
+	check(t, s.CreateSession(ctx, NewSession{TokenHash: []byte("vic"), UserID: v.ID, TTL: time.Hour}))
 	if !live("one") || live("old") || live("nope") {
 		t.Fatal("expiry")
 	}
@@ -257,7 +257,7 @@ func TestSessionsAndIdentities(t *testing.T) {
 	// A session of a disabled account does not work, however it came to exist.
 	_, err = s.UpdateUser(ctx, v.ID, UserUpdate{Disabled: &yes})
 	check(t, err)
-	check(t, s.CreateSession(ctx, []byte("vic2"), v.ID, time.Hour))
+	check(t, s.CreateSession(ctx, NewSession{TokenHash: []byte("vic2"), UserID: v.ID, TTL: time.Hour}))
 	if live("vic2") {
 		t.Fatal("disabled user has a session")
 	}

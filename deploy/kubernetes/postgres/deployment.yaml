@@ -25,6 +25,11 @@ spec:
                 secretKeyRef:
                   name: dailyrill
                   key: database-url
+            - name: DAILYRILL_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: dailyrill
+                  key: secret-key
           volumeMounts:
             - name: imports
               mountPath: /data

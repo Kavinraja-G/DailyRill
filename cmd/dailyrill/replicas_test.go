@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kavinraja-G/DailyRill/internal/auth"
 	"github.com/Kavinraja-G/DailyRill/internal/pgtest"
 )
 
@@ -67,7 +69,8 @@ func startReplica(t *testing.T, address string) *replica {
 	l.Close()
 	r := &replica{t: t, base: "http://" + listen, cmd: exec.Command(os.Args[0]), logs: &lockedBuffer{}}
 	r.cmd.Env = append(os.Environ(), "DAILYRILL_TEST_SERVE=1", "DAILYRILL_LISTEN="+listen, "DAILYRILL_DATABASE_URL="+address,
-		"DAILYRILL_ALLOW_PRIVATE_NETWORKS=127.0.0.0/8", "DAILYRILL_ADMIN_USERNAME=root", "DAILYRILL_ADMIN_PASSWORD=a long password")
+		"DAILYRILL_ALLOW_PRIVATE_NETWORKS=127.0.0.0/8", "DAILYRILL_ADMIN_USERNAME=root", "DAILYRILL_ADMIN_PASSWORD=a long password",
+		"DAILYRILL_SECRET_KEY=the same key for all of the servers")
 	r.cmd.Stderr = r.logs
 	if err := r.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -94,8 +97,10 @@ func (r *replica) do(method, path, body string) (status int, answer string) {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
-	if c := res.Cookies(); len(c) > 0 && c[0].Value != "" {
-		r.cookie = c[0].Name + "=" + c[0].Value
+	for _, c := range res.Cookies() {
+		if c.Value != "" {
+			r.cookie = c.Name + "=" + c.Value
+		}
 	}
 	return res.StatusCode, string(b)
 }
@@ -148,6 +153,36 @@ func TestReplicas(t *testing.T) {
 			t.Error("the session does not work on every server:", status, body)
 		}
 	}
+
+	// Every step of a two-factor login can reach another server.
+	var app struct{ Secret string }
+	_, body := all[0].do("POST", "/api/v1/me/app", "")
+	if err := json.Unmarshal([]byte(body), &app); err != nil {
+		t.Fatal(err, body)
+	}
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(app.Secret)
+	if err != nil {
+		t.Fatal(err, body)
+	}
+	step := auth.AppStep(time.Now())
+	code := func(step int64) string { return fmt.Sprintf(`{"code":%q}`, auth.AppCode(secret, step)) }
+	if status, body := all[1].do("POST", "/api/v1/me/app/confirm", code(step)); status != 200 {
+		t.Fatal(status, body)
+	}
+	first, second, third := *all[0], *all[1], *all[2]
+	first.cookie = ""
+	if status, body := first.do("POST", "/api/v1/session", `{"username":"root","password":"a long password"}`); status != 202 {
+		t.Fatal(status, body)
+	}
+	second.cookie = first.cookie
+	if status, body := second.do("POST", "/api/v1/session/second-step", code(step+1)); status != 200 {
+		t.Fatal(status, body)
+	}
+	third.cookie = second.cookie
+	if status, body := third.do("GET", "/api/v1/me", ""); status != 200 {
+		t.Fatal(status, body)
+	}
+
 	leaders := func() (list []*replica) {
 		for _, r := range all {
 			if r.cmd.ProcessState == nil && strings.Contains(r.logs.String(), "this server fetches the feeds") {
@@ -262,7 +297,7 @@ func TestReplicas(t *testing.T) {
 	refresh(rest)
 	eventually(t, "the last server took over", 15*time.Second, func() bool { return articles() == 3*feeds })
 	var got struct{ Feeds []struct{ Unread int } }
-	_, body := rest.do("GET", "/api/v1/feeds", "")
+	_, body = rest.do("GET", "/api/v1/feeds", "")
 	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Feeds) != feeds || got.Feeds[0].Unread != 3 {
 		t.Errorf("%v %.200s", err, body)
 	}

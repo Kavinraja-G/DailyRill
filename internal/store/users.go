@@ -16,16 +16,18 @@ type User struct {
 	Disabled     bool      `json:"disabled"`
 	HasPassword  bool      `json:"has_password"`
 	OIDCLinked   bool      `json:"oidc_linked"`
+	TwoFactor    bool      `json:"two_factor"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
 const userCols = `u.id, u.username, u.password_hash, u.is_admin, u.disabled, u.created_at,
-	EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id)`
+	EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id),
+	EXISTS (SELECT 1 FROM app_codes c WHERE c.user_id = u.id) OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id)`
 
 func scanUser(sc scanner) (User, error) {
 	var u User
 	var created int64
-	err := sc.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &created, &u.OIDCLinked)
+	err := sc.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &created, &u.OIDCLinked, &u.TwoFactor)
 	u.HasPassword, u.CreatedAt = u.PasswordHash != "", unix(created)
 	return u, translate(err)
 }
@@ -138,10 +140,12 @@ type UserUpdate struct {
 	IsAdmin      *bool
 	Disabled     *bool
 	KeepSession  []byte // token hash that survives a password change
+	// NoTwoFactor removes app, passkeys and recovery codes, for someone who lost them.
+	NoTwoFactor bool
 }
 
-// UpdateUser logs the user out everywhere when the password changes or the
-// account is disabled.
+// UpdateUser logs the user out everywhere when the password changes, the second
+// factor is removed, or the account is disabled.
 func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User, err error) {
 	err = s.write(ctx, func(tx *txn) error {
 		_, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = COALESCE(?, password_hash),
@@ -150,8 +154,15 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, up UserUpdate) (u User
 		if err != nil {
 			return err
 		}
-		if up.PasswordHash != nil || (up.Disabled != nil && *up.Disabled) {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash IS DISTINCT FROM ?", id, up.KeepSession); err != nil {
+		if up.NoTwoFactor {
+			for _, table := range []string{"app_codes", "passkeys", "recovery_codes"} {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id = ?", id); err != nil {
+					return err
+				}
+			}
+		}
+		if up.PasswordHash != nil || up.NoTwoFactor || (up.Disabled != nil && *up.Disabled) {
+			if err := endLogins(ctx, tx, id, up.KeepSession); err != nil {
 				return err
 			}
 		}
@@ -191,30 +202,5 @@ func (s *Store) DeleteUser(ctx context.Context, id int64) error {
 			return err
 		}
 		return requireAdmin(ctx, tx)
-	})
-}
-
-func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID int64, ttl time.Duration) error {
-	now := time.Now()
-	return s.write(ctx, func(tx *txn) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", now.Unix()); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-			tokenHash, userID, now.Unix(), now.Add(ttl).Unix())
-		return err
-	})
-}
-
-// SessionUser returns the user behind a live session of an enabled account.
-func (s *Store) SessionUser(ctx context.Context, tokenHash []byte) (User, error) {
-	return scanUser(s.r.QueryRowContext(ctx, "SELECT "+userCols+` FROM sessions x JOIN users u ON u.id = x.user_id
-		WHERE x.token_hash = ? AND x.expires_at > ? AND u.disabled = 0`, tokenHash, time.Now().Unix()))
-}
-
-func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
-	return s.write(ctx, func(tx *txn) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash)
-		return err
 	})
 }

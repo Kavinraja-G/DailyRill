@@ -5,7 +5,8 @@
 | In the data folder | |
 |---|---|
 | `dailyrill.db`, and `-wal`, `-shm` beside it | The database. The three belong together |
-| `backups/` | Checked copies |
+| `backups/` | Checked copies of the database |
+| `secret.key` | Locks the secrets of authenticator apps. Not part of the backups |
 | `server.lock` | Stops two servers from using the same folder |
 
 Do not copy `dailyrill.db` while the server runs: the newest changes may be in the `-wal` file. Use a backup instead.
@@ -19,6 +20,8 @@ Change this with [`DAILYRILL_BACKUP_EVERY` and `DAILYRILL_BACKUP_KEEP`](configur
 If other software backs up your server, `DAILYRILL_BACKUP_EVERY=off` stops the automatic ones. It must take a snapshot of the whole data folder at one moment, or copy a file made with `dailyrill backup`. Before an upgrade changes the database, DailyRill always makes a copy, and keeps the last 3 of those.
 
 A backup on the same disk does not survive the loss of that disk. **Copy `backups/` to another machine**, for example with a nightly `rsync` or your usual backup tool.
+
+**Copy `secret.key` once as well, but to another place than the backups.** Together they are as good as the running server. See [Two-factor login](#two-factor-login).
 
 ```sh
 dailyrill backup            # make one now; the server can keep running
@@ -38,7 +41,7 @@ docker compose up -d
 
 ## Moving to another server or database
 
-A backup moves a whole SQLite server: copy it over and use `dailyrill restore`. In all other cases, such as from SQLite to Postgres, each person brings their own data:
+A backup moves a whole SQLite server: copy it and `secret.key` over, and use `dailyrill restore`. In all other cases, such as from SQLite to Postgres, each person brings their own data:
 
 1. On the old server, under **Settings > Import & export**, export everything.
 2. On the new server, create the account and import the file in the same place.
@@ -106,7 +109,17 @@ dailyrill reset-password <username>           # new password, account turned on 
 dailyrill reset-password -admin <username>    # also makes it an admin
 ```
 
-If password login is off, set `DAILYRILL_PASSWORD_LOGIN=true` and restart.
+This also turns off two-factor login for the account. If password login is off, set `DAILYRILL_PASSWORD_LOGIN=true` and restart.
+
+## Two-factor login
+
+**Someone lost their phone.** They have three ways back in: a recovery code, a passkey on another device, or an admin. The admin opens **Settings > People** and chooses "Turn off two-factor login" for them. Make sure first that it is really them who asks. If the only admin is locked out, use `dailyrill reset-password`.
+
+**The secret key is lost or changed.** Codes from apps then stop working for everyone, and the log says so at every start. Recovery codes and passkeys still work. Best is to bring the old key back: `secret.key` in the data folder, or `DAILYRILL_SECRET_KEY`. If it is gone, people log in with a recovery code and set up their app again under **Settings > Security**.
+
+**The address of the server changes.** Passkeys belong to the name in `DAILYRILL_BASE_URL` and do not move to another. People log in with their password and a code, remove the old passkeys and add new ones. Tell them before the change, so that nobody has only a passkey and no recovery codes left.
+
+**Codes are refused although they are right.** Check the clock of the server and of the phone. They may differ by 30 seconds at most.
 
 ## Health
 

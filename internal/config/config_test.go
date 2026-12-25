@@ -59,6 +59,8 @@ func TestLoad(t *testing.T) {
 			}},
 		{name: "admin from file", env: map[string]string{"ADMIN_USERNAME": "root", "ADMIN_PASSWORD_FILE": secret},
 			ok: func(c *Config) bool { return c.AdminPassword == "from a file " }},
+		{name: "secret key", env: map[string]string{"SECRET_KEY": " 32 characters are just long enough"}, ok: func(c *Config) bool { return c.SecretKey == "32 characters are just long enough" }},
+		{name: "secret key too short", env: map[string]string{"SECRET_KEY": "31 characters are not enough...  "}, err: "SECRET_KEY"},
 		{name: "database", env: map[string]string{"DATABASE_URL": "postgresql://u:p@h/d"}, ok: func(c *Config) bool { return c.DatabaseURL == "postgresql://u:p@h/d" }},
 		{name: "backups", env: map[string]string{"BACKUP_EVERY": "7d", "BACKUP_KEEP": "30"}, ok: func(c *Config) bool { return c.BackupEvery == 7*24*time.Hour && c.BackupKeep == 30 }},
 		{name: "hourly backups", env: map[string]string{"BACKUP_EVERY": "1h"}, ok: func(c *Config) bool { return c.BackupEvery == time.Hour }},
