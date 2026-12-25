@@ -160,18 +160,23 @@ type ImportSource interface {
 	Details() userdata.Info
 	Feeds() iter.Seq2[userdata.Feed, error]
 	Articles(progress func(percent int)) iter.Seq2[userdata.Article, error]
+	// Notes are known once the feeds have been read.
 	Notes() []string
 	Close() error
 }
 
-// ImportPattern names the files that hold an upload. RemoveUploads clears away
-// what a crash left behind.
-const ImportPattern = "import-*.tmp"
+// ImportPattern names the files that hold an upload.
+const ImportPattern = "dailyrill-import-*.tmp"
 
-func RemoveUploads(dir string) {
+// RemoveUploads clears away what a crash left behind. Where another server may
+// be using the same folder, only files that have not changed for long are safe.
+func RemoveUploads(dir string, unchangedFor time.Duration) {
 	names, _ := fs.Glob(os.DirFS(dir), ImportPattern)
 	for _, name := range names {
-		os.Remove(filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) >= unchangedFor {
+			os.Remove(path)
+		}
 	}
 }
 
@@ -192,7 +197,6 @@ func OpenImport(f *os.File) (ImportSource, error) {
 // and an article that is read or starred on either side stays so. It works in
 // small steps. If it is interrupted, importing the file again does the rest.
 func (s *Store) ImportUserData(ctx context.Context, userID int64, f ImportSource, progress func(percent int)) (out Imported, err error) {
-	out.Notes = append([]string{}, f.Notes()...)
 	if err := f.Check(); err != nil {
 		return out, err
 	}
@@ -203,15 +207,8 @@ func (s *Store) ImportUserData(ctx context.Context, userID int64, f ImportSource
 	if err != nil {
 		return out, err
 	}
-	size := 0
-	full := func(n int, last userdata.Article) bool {
-		if size += len(last.HTML); n < loadBatch && size < 4<<20 {
-			return false
-		}
-		size = 0
-		return true
-	}
-	for batch, err := range batches(f.Articles(progress), full) {
+	out.Notes = append([]string{}, f.Notes()...)
+	for batch, err := range batches(f.Articles(progress)) {
 		if err != nil {
 			return out, err
 		}
@@ -222,10 +219,12 @@ func (s *Store) ImportUserData(ctx context.Context, userID int64, f ImportSource
 	return out, s.QueueFeeds(ctx, userID, 0) // for what is new since the file was made
 }
 
-// batches groups what seq yields. What came before an error is still used.
-func batches[T any](seq iter.Seq2[T, error], full func(n int, last T) bool) iter.Seq2[[]T, error] {
+// batches groups what seq yields, a limited number and amount of text at a
+// time. What came before an error is still used.
+func batches[T interface{ Size() int }](seq iter.Seq2[T, error]) iter.Seq2[[]T, error] {
 	return func(yield func([]T, error) bool) {
 		var batch []T
+		size := 0
 		for v, err := range seq {
 			if err != nil {
 				if len(batch) == 0 || yield(batch, nil) {
@@ -233,11 +232,12 @@ func batches[T any](seq iter.Seq2[T, error], full func(n int, last T) bool) iter
 				}
 				return
 			}
-			if batch = append(batch, v); full(len(batch), v) {
+			batch, size = append(batch, v), size+v.Size()
+			if len(batch) == loadBatch || size >= loadBatchText {
 				if !yield(batch, nil) {
 					return
 				}
-				batch = nil
+				batch, size = nil, 0
 			}
 		}
 		if len(batch) > 0 {
@@ -293,7 +293,9 @@ func (s *Store) adoptSettings(ctx context.Context, userID int64, from map[string
 
 const (
 	loadBatch      = 500
+	loadBatchText  = 4 << 20
 	maxFeeds       = 50_000
+	maxFeedText    = 20 << 20 // of addresses, which stay in memory during an import
 	maxFolderDepth = 32
 	maxNameRunes   = 1000
 )
@@ -315,8 +317,8 @@ func (s *Store) loadFeeds(ctx context.Context, userID int64, f ImportSource, out
 		}
 	}
 	ids := map[string]int64{}
-	total := 0
-	for feeds, err := range batches(f.Feeds(), func(n int, _ userdata.Feed) bool { return n == loadBatch }) {
+	total, remembered := 0, 0
+	for feeds, err := range batches(f.Feeds()) {
 		if err != nil {
 			return nil, err
 		}
@@ -349,6 +351,9 @@ func (s *Store) loadFeeds(ctx context.Context, userID int64, f ImportSource, out
 					return err
 				}
 				ids[in.URL] = id // one that was here stays in its folder and keeps its name
+				if remembered += len(in.URL); remembered > maxFeedText {
+					return userdata.ErrTooMany
+				}
 			}
 			return nil
 		}); err != nil {

@@ -141,6 +141,49 @@ func TestImportFreshRSS(t *testing.T) {
 	}
 }
 
+// Some feeds have neither ids nor a page for each article. The link must not
+// become the id of several of them.
+func TestImportFreshRSSSharedLinks(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u := newUser(t, s, "ann", true)
+	sum := func(c string) string { return strings.Repeat(c, 40) }
+	statements := append(slices.Clone(freshTables),
+		`INSERT INTO feed (id, url, category, name) VALUES (1, 'https://a.example/', 1, 'A'), (2, 'https://b.example/', 1, 'B')`,
+		`INSERT INTO entry (id, id_feed, guid, title, content, link, date, is_read, is_favorite) VALUES
+			(1, 1, '`+sum("a")+`', 'Monday', 'a', 'https://a.example/status?a&amp;b', 1700000000, 1, 0),
+			(2, 1, '`+sum("b")+`', 'Tuesday', 'b', 'https://a.example/status?a&amp;b', 1700000001, 0, 1),
+			(3, 1, 'https://a.example/own', 'Has an id', 'c', 'https://a.example/own', 1700000002, 1, 0),
+			(4, 1, '`+sum("c")+`', 'Has none', 'd', 'https://a.example/own', 1700000003, 0, 0),
+			(5, 1, '`+sum("d")+`', 'Alone', 'e', 'https://a.example/alone', 1700000004, 0, 0),
+			(6, 2, '`+sum("e")+`', 'Another feed', 'f', 'https://a.example/alone', 1700000005, 0, 0),
+			(7, 2, 'Version 1.2', 'Version 1.2', '<p>Fixes a crash</p>', 'https://b.example/1.2', 1700000006, 0, 0)`)
+	// Enough others in between that they are not in one batch.
+	for i := range 3 {
+		statements = append(statements, fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 300)
+			INSERT INTO entry (id, id_feed, guid, title, content, link, date) SELECT %d+i, 2, 'n%[1]d-'||i, 'x', 'x', '', 1 FROM n`, 1000*(i+1)))
+	}
+	statements = append(statements, `INSERT INTO entry (id, id_feed, guid, title, content, link, date) VALUES (9999, 1, '`+sum("f")+`', 'Friday', 'g', 'https://a.example/status?a&amp;b', 1700000009)`)
+	got, err := importFile(t, s, u.ID, makeDB(t, statements...))
+	if err != nil || got.Articles != 908 || got.Updated+got.Skipped != 0 {
+		t.Errorf("%+v %v", got, err)
+	}
+	var list []string
+	for _, a := range allArticles(t, s, u.ID) {
+		if a.Title != "x" {
+			list = append(list, fmt.Sprintf("%s read=%v starred=%v", a.Title, a.Read, a.Starred))
+		}
+	}
+	slices.Sort(list)
+	if want := []string{"Alone read=false starred=false", "Another feed read=false starred=false", "Friday read=false starred=false", "Has an id read=true starred=false",
+		"Has none read=false starred=false", "Monday read=true starred=false", "Tuesday read=false starred=true", "Version 1.2 read=false starred=false"}; !slices.Equal(list, want) {
+		t.Errorf("got  %q\nwant %q", list, want)
+	}
+	if n := count(t, s, "SELECT count(*) FROM articles WHERE guid = 'https://a.example/alone'"); n != 2 {
+		t.Errorf("%d articles have their link as id where that is safe", n)
+	}
+}
+
 // Versions before 1.28 have fewer columns, and no labels before 1.12.
 func TestImportOldFreshRSS(t *testing.T) {
 	t.Parallel()
@@ -211,7 +254,7 @@ func TestImportDamagedDatabase(t *testing.T) {
 	}
 	good, err := os.ReadFile(makeDB(t, append(statements, "COMMIT")...))
 	check(t, err)
-	rng := rand.New(rand.NewPCG(1, uint64(time.Now().UnixNano())))
+	rng := rand.New(rand.NewPCG(1, 2)) // always the same, so that a failure can be looked at
 	path := filepath.Join(t.TempDir(), "x.sqlite")
 	refused, read := 0, 0
 	for i := range 400 {
@@ -260,11 +303,23 @@ func TestRemoveUploads(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "we[ird *")
 	check(t, os.Mkdir(dir, 0o700))
-	for _, name := range []string{"import-123.tmp", "dailyrill.db", "import-notes.txt"} {
+	for _, name := range []string{"dailyrill-import-old.tmp", "dailyrill-import-new.tmp", "dailyrill.db", "import-1.tmp"} {
 		check(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
 	}
-	RemoveUploads(dir)
-	if left := must(os.ReadDir(dir)); len(left) != 2 {
-		t.Error(left)
+	yesterday := time.Now().Add(-25 * time.Hour)
+	check(t, os.Chtimes(filepath.Join(dir, "dailyrill-import-old.tmp"), yesterday, yesterday))
+	left := func() (names []string) {
+		for _, e := range must(os.ReadDir(dir)) {
+			names = append(names, e.Name())
+		}
+		return names
+	}
+	RemoveUploads(dir, 24*time.Hour) // another server may be using the new one
+	if got := left(); !slices.Equal(got, []string{"dailyrill-import-new.tmp", "dailyrill.db", "import-1.tmp"}) {
+		t.Error(got)
+	}
+	RemoveUploads(dir, 0)
+	if got := left(); !slices.Equal(got, []string{"dailyrill.db", "import-1.tmp"}) {
+		t.Error(got)
 	}
 }

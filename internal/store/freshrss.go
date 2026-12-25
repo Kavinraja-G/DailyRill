@@ -1,11 +1,11 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"iter"
 	"net/url"
@@ -22,13 +22,22 @@ import (
 // The file may come from anyone. Nothing in it is run: only plain columns of
 // plain tables are read, and only up to a limit.
 type freshRSS struct {
-	db      *sql.DB
-	folders map[int64][]string // by category
-	feeds   []userdata.Feed
-	urls    map[int64]string // by feed
-	entries int64
-	query   string
-	notes   []string
+	db       *sql.DB
+	folders  map[int64][]string // by category
+	urls     map[int64]string   // by feed
+	entries  int64
+	feeds    string // queries
+	articles string
+	shared   map[sharedLink]bool
+	scraped  []string
+	muted    []string
+	labels   int
+}
+
+// sharedLink is the link of several articles in a feed, as a checksum.
+type sharedLink struct {
+	feed int64
+	link uint64
 }
 
 func openFreshRSS(path string) (_ *freshRSS, err error) {
@@ -39,7 +48,7 @@ func openFreshRSS(path string) (_ *freshRSS, err error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	f := &freshRSS{db: db, folders: map[int64][]string{}, urls: map[int64]string{}}
+	f := &freshRSS{db: db, folders: map[int64][]string{}, urls: map[int64]string{}, shared: map[sharedLink]bool{}}
 	defer func() {
 		if err != nil {
 			db.Close()
@@ -76,29 +85,15 @@ func openFreshRSS(path string) (_ *freshRSS, err error) {
 		}
 		return fmt.Sprintf("COALESCE(CASE WHEN octet_length(%s) <= %d THEN CAST(%[1]s AS TEXT) END, '')", name, most)
 	}
-	if err := f.readFeeds(number, text); err != nil {
-		return nil, userdata.ErrDamaged
-	}
 	if columns["tag.id"] {
-		var labels int
-		if err := db.QueryRow("SELECT count(*) FROM tag").Scan(&labels); err != nil {
+		if err := db.QueryRow("SELECT count(*) FROM tag").Scan(&f.labels); err != nil {
 			return nil, userdata.ErrDamaged
-		}
-		if labels > 0 {
-			f.notes = append(f.notes, "Labels were left out, because DailyRill has none. The articles are here.")
 		}
 	}
 	if err := db.QueryRow("SELECT count(*) FROM entry").Scan(&f.entries); err != nil {
 		return nil, userdata.ErrDamaged
 	}
-	f.query = "SELECT " + strings.Join([]string{number("entry", "id_feed"), text("entry", "guid", 10_000), text("entry", "title", 100_000), text("entry", "author", 100_000),
-		text("entry", "content", 4<<20), text("entry", "link", 100_000), number("entry", "date"), number("entry", "is_read"), number("entry", "is_favorite"),
-		number("entry", "lastUserModified"), text("entry", "attributes", 1<<20)}, ", ") + " FROM entry ORDER BY rowid" // as they arrived
-	return f, nil
-}
-
-func (f *freshRSS) readFeeds(number func(table, name string) string, text func(table, name string, most int) string) error {
-	rows, err := f.db.Query("SELECT id, " + text("category", "name", 10_000) + " FROM category LIMIT 10000")
+	rows, err = db.Query("SELECT id, " + text("category", "name", 1000) + " FROM category LIMIT 10000")
 	if _, err := collect(rows, err, func(sc scanner) (struct{}, error) {
 		var id int64
 		var name string
@@ -108,49 +103,31 @@ func (f *freshRSS) readFeeds(number func(table, name string) string, text func(t
 		}
 		return struct{}{}, err
 	}); err != nil {
-		return err
+		return nil, userdata.ErrDamaged
 	}
-	var scraped, muted []string
-	rows, err = f.db.Query("SELECT id, " + strings.Join([]string{text("feed", "url", 100_000), text("feed", "website", 100_000), text("feed", "name", 10_000),
-		number("feed", "category"), number("feed", "kind"), text("feed", "httpAuth", 10_000), number("feed", "ttl")}, ", ") +
-		fmt.Sprintf(" FROM feed ORDER BY id LIMIT %d", maxFeeds+1))
-	f.feeds, err = collect(rows, err, func(sc scanner) (out userdata.Feed, err error) {
-		var id, category, kind, ttl int64
-		var auth string
-		if err := sc.Scan(&id, &out.URL, &out.SiteURL, &out.CustomTitle, &category, &kind, &auth, &ttl); err != nil {
-			return out, err
-		}
-		out.URL, out.SiteURL, out.CustomTitle = html.UnescapeString(out.URL), html.UnescapeString(out.SiteURL), html.UnescapeString(out.CustomTitle)
-		if login, err := base64.StdEncoding.DecodeString(auth); err == nil && len(login) > 0 {
-			if u, err := url.Parse(out.URL); err == nil {
-				name, password, _ := strings.Cut(string(login), ":")
-				u.User = url.UserPassword(name, password)
-				out.URL = u.String()
-			}
-		}
-		out.Folder = f.folders[category]
-		f.urls[id] = out.URL
-		if kind >= 10 && kind != 25 { // 25 is JSON Feed
-			scraped = append(scraped, out.CustomTitle)
-		} else if ttl < 0 {
-			muted = append(muted, out.CustomTitle)
-		}
-		return out, nil
-	})
-	f.note(scraped, "FreshRSS made these feeds from web pages. Their articles are here, but no new ones will come")
-	f.note(muted, "These feeds were muted in FreshRSS. DailyRill cannot do that, so new articles will come")
-	return err
+	link := text("entry", "link", 100_000)
+	rows, err = db.Query("SELECT " + number("entry", "id_feed") + ", " + link + " FROM entry GROUP BY 1, 2 HAVING count(*) > 1 LIMIT 1000000")
+	if _, err := collect(rows, err, func(sc scanner) (struct{}, error) {
+		var id int64
+		var link string
+		err := sc.Scan(&id, &link)
+		f.shared[shareOf(id, link)] = true
+		return struct{}{}, err
+	}); err != nil {
+		return nil, userdata.ErrDamaged
+	}
+	f.feeds = "SELECT id, " + strings.Join([]string{text("feed", "url", 10_000), text("feed", "website", 10_000), text("feed", "name", 10_000),
+		number("feed", "category"), number("feed", "kind"), text("feed", "httpAuth", 10_000), number("feed", "ttl")}, ", ") + " FROM feed ORDER BY id"
+	f.articles = "SELECT " + strings.Join([]string{number("entry", "id_feed"), text("entry", "guid", 10_000), text("entry", "title", 100_000), text("entry", "author", 100_000),
+		text("entry", "content", 4<<20), link, number("entry", "date"), number("entry", "is_read"), number("entry", "is_favorite"),
+		number("entry", "lastUserModified"), text("entry", "attributes", 1<<20)}, ", ") + " FROM entry ORDER BY rowid" // as they arrived
+	return f, nil
 }
 
-func (f *freshRSS) note(names []string, text string) {
-	if len(names) == 0 {
-		return
-	}
-	more := ""
-	if len(names) > 10 {
-		names, more = names[:10], fmt.Sprintf(" and %d more", len(names)-10)
-	}
-	f.notes = append(f.notes, text+": "+strings.Join(names, ", ")+more+".")
+func shareOf(feedID int64, link string) sharedLink {
+	h := fnv.New64a()
+	h.Write([]byte(link))
+	return sharedLink{feedID, h.Sum64()}
 }
 
 func (f *freshRSS) Close() error { return f.db.Close() }
@@ -165,7 +142,23 @@ func (f *freshRSS) Check() error {
 	return nil
 }
 
-func (f *freshRSS) Notes() []string { return f.notes }
+func (f *freshRSS) Notes() (notes []string) {
+	note := func(names []string, text string) {
+		const most = 10
+		if len(names) > most {
+			names = append(names[:most:most], fmt.Sprintf("and %d more", len(names)-most))
+		}
+		if len(names) > 0 {
+			notes = append(notes, text+": "+strings.Join(names, ", ")+".")
+		}
+	}
+	note(f.scraped, "FreshRSS made these feeds from web pages. Their articles are here, but no new ones will come")
+	note(f.muted, "These feeds were muted in FreshRSS. DailyRill cannot do that, so new articles will come")
+	if f.labels > 0 {
+		notes = append(notes, "Labels were left out, because DailyRill has none. The articles are here.")
+	}
+	return notes
+}
 
 func (f *freshRSS) Details() (info userdata.Info) {
 	for _, path := range f.folders {
@@ -177,17 +170,54 @@ func (f *freshRSS) Details() (info userdata.Info) {
 
 func (f *freshRSS) Feeds() iter.Seq2[userdata.Feed, error] {
 	return func(yield func(userdata.Feed, error) bool) {
-		for _, one := range f.feeds {
-			if !yield(one, nil) {
+		rows, err := f.db.Query(f.feeds)
+		if err != nil {
+			yield(userdata.Feed{}, userdata.ErrDamaged)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			one, err := f.feed(rows)
+			if err != nil {
+				err = userdata.ErrDamaged
+			}
+			if !yield(one, err) || err != nil {
 				return
 			}
+		}
+		if rows.Err() != nil {
+			yield(userdata.Feed{}, userdata.ErrDamaged)
 		}
 	}
 }
 
+func (f *freshRSS) feed(sc scanner) (out userdata.Feed, err error) {
+	var id, category, kind, ttl int64
+	var auth string
+	if err := sc.Scan(&id, &out.URL, &out.SiteURL, &out.CustomTitle, &category, &kind, &auth, &ttl); err != nil {
+		return out, err
+	}
+	out.URL, out.SiteURL, out.CustomTitle = html.UnescapeString(out.URL), html.UnescapeString(out.SiteURL), html.UnescapeString(out.CustomTitle)
+	if login, err := base64.StdEncoding.DecodeString(auth); err == nil && len(login) > 0 {
+		if u, err := url.Parse(out.URL); err == nil {
+			name, password, _ := strings.Cut(string(login), ":")
+			u.User = url.UserPassword(name, password)
+			out.URL = u.String()
+		}
+	}
+	out.Folder = f.folders[category]
+	f.urls[id] = out.URL
+	if kind >= 10 && kind != 25 { // 25 is JSON Feed
+		f.scraped = append(f.scraped, out.CustomTitle)
+	} else if ttl < 0 {
+		f.muted = append(f.muted, out.CustomTitle)
+	}
+	return out, nil
+}
+
 func (f *freshRSS) Articles(progress func(percent int)) iter.Seq2[userdata.Article, error] {
 	return func(yield func(userdata.Article, error) bool) {
-		rows, err := f.db.QueryContext(context.Background(), f.query)
+		rows, err := f.db.Query(f.articles)
 		if err != nil {
 			yield(userdata.Article{}, userdata.ErrDamaged)
 			return
@@ -227,15 +257,15 @@ func (f *freshRSS) article(sc scanner) (a userdata.Article, err error) {
 	if a.Read && changed > 0 {
 		a.ReadAt = unix(changed)
 	}
+	shared := f.shared[shareOf(feedID, a.URL)]
 	a.URL = html.UnescapeString(a.URL)
 	// Many feeds escape titles once more than they should. FreshRSS shows them
 	// like that, but we do not.
 	a.Title = html.UnescapeString(html.UnescapeString(a.Title))
-	guid := html.UnescapeString(a.GUID)
-	if a.Title == a.URL || a.Title == guid {
+	if a.Title == a.URL {
 		a.Title = "" // it had none
 	}
-	a.GUID = originalGUID(guid, a.URL)
+	a.GUID = originalGUID(html.UnescapeString(a.GUID), a.URL, shared)
 	var authors []string
 	for _, name := range strings.Split(html.UnescapeString(a.Author), ";") {
 		if name = strings.TrimSpace(name); name != "" {
@@ -261,8 +291,9 @@ func (f *freshRSS) article(sc scanner) (a userdata.Article, err error) {
 // originalGUID undoes what FreshRSS does to the ids of articles, as far as the
 // link tells. With another id, the article would come back as a new one with the
 // next fetch. An empty id lets feed.Item.Clean choose the one that a feed without
-// ids gets here.
-func originalGUID(guid, link string) string {
+// ids gets here. That is the link, so it cannot be done if several articles in
+// the feed share it.
+func originalGUID(guid, link string, shared bool) string {
 	ascii := func(s string) string {
 		return strings.Map(func(r rune) rune {
 			if r > unicode.MaxASCII {
@@ -272,7 +303,7 @@ func originalGUID(guid, link string) string {
 		}, s)
 	}
 	switch decoded, _ := url.PathUnescape(link); {
-	case len(guid) == 40 && strings.Trim(guid, "0123456789abcdef") == "" && !strings.Contains(link, guid):
+	case !shared && len(guid) == 40 && strings.Trim(guid, "0123456789abcdef") == "" && !strings.Contains(link, guid):
 		return "" // a checksum, made up because the feed has no ids
 	case len(guid) >= 767 && strings.HasPrefix(link, guid):
 		return link // cut off

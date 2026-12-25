@@ -66,6 +66,19 @@ type Article struct {
 	HTML        string    `json:"html,omitempty"`
 }
 
+// Size is how much text there is, which is what takes memory.
+func (f Feed) Size() int {
+	n := len(f.URL) + len(f.SiteURL) + len(f.Title) + len(f.CustomTitle)
+	for _, name := range f.Folder {
+		n += len(name)
+	}
+	return n
+}
+
+func (a Article) Size() int {
+	return len(a.Feed) + len(a.GUID) + len(a.URL) + len(a.Title) + len(a.Author) + len(a.ImageURL) + len(a.HTML)
+}
+
 // FileError says in plain English what is wrong with a file.
 type FileError string
 
@@ -75,7 +88,7 @@ const (
 	ErrNotData = FileError("this file is not an export from DailyRill or FreshRSS")
 	ErrNewer   = FileError("this file was made by a newer version of DailyRill. Update this server first")
 	ErrDamaged = FileError("the file is damaged or incomplete")
-	ErrTooMany = FileError("the file has more than 50,000 feeds")
+	ErrTooMany = FileError("the file has too many feeds")
 	ErrPartial = FileError("this export has only some of the articles. In FreshRSS, choose “Download user database as SQLite” on the same page")
 )
 
@@ -141,8 +154,10 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 	var info *zip.File
 	partial := false
 	for _, entry := range z.File {
-		partial = partial || strings.HasSuffix(entry.Name, ".opml.xml") || strings.HasPrefix(entry.Name, "starred_") // from FreshRSS
-		switch path.Base(entry.Name) {                                                                               // it may be in a folder if someone packed it again
+		for _, start := range []string{"feeds_", "feed_", "starred_"} { // from FreshRSS
+			partial = partial || strings.HasPrefix(entry.Name, start)
+		}
+		switch path.Base(entry.Name) { // it may be in a folder if someone packed it again
 		case infoName:
 			info = entry
 		case feedsName:

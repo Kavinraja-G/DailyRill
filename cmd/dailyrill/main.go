@@ -118,10 +118,12 @@ func serve(ctx context.Context, cfg *config.Config) error {
 			return err
 		}
 		defer unlock()
-		store.RemoveUploads(cfg.DataDir)
+		store.RemoveUploads(cfg.DataDir, 0)
 		if store.OnNetworkShare(cfg.DataDir) {
 			log.Warn("the data folder is on a network share, where SQLite can corrupt data; move it to a local disk", "folder", cfg.DataDir)
 		}
+	} else {
+		store.RemoveUploads(os.TempDir(), 24*time.Hour)
 	}
 	st, err := openStore(ctx, cfg)
 	if err != nil {

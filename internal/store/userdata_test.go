@@ -427,3 +427,85 @@ func TestExportUserDataStops(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Batches keep memory small, whatever part of an entry is large.
+func TestImportBatches(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("x", 1<<20)
+	articles := []userdata.Article{{Feed: big}, {GUID: big}, {URL: big}, {Title: big}, {Author: big}, {ImageURL: big}, {HTML: big}, {Title: "small"}}
+	var sizes []int
+	for batch, err := range batches(func(yield func(userdata.Article, error) bool) {
+		for _, a := range articles {
+			if !yield(a, nil) {
+				return
+			}
+		}
+	}) {
+		check(t, err)
+		sizes = append(sizes, len(batch))
+	}
+	if !slices.Equal(sizes, []int{4, 4}) {
+		t.Errorf("articles in batches of %v", sizes)
+	}
+	sizes = nil
+	stop := errors.New("stop")
+	for batch, err := range batches(func(yield func(userdata.Feed, error) bool) {
+		for i := range 1201 {
+			f := userdata.Feed{}
+			if i < 8 {
+				f = []userdata.Feed{{URL: big}, {SiteURL: big}, {Title: big}, {CustomTitle: big}, {Folder: []string{big, big}}, {Folder: []string{big, big}}, {}, {}}[i]
+			}
+			if !yield(f, nil) {
+				return
+			}
+		}
+		yield(userdata.Feed{}, stop)
+	}) {
+		if err != nil {
+			if err != stop {
+				t.Error(err)
+			}
+			break
+		}
+		sizes = append(sizes, len(batch))
+	}
+	if !slices.Equal(sizes, []int{4, 2, 500, 500, 195}) {
+		t.Errorf("feeds in batches of %v", sizes)
+	}
+}
+
+// Postgres cannot index long addresses, and one must not stop the whole import.
+func TestImportLongAddress(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u := newUser(t, s, "ann", true)
+	address := func(n int) string { // not compressible, or Postgres would take more
+		b := []byte("https://a.example/")
+		for x := uint32(1); len(b) < n; x = x*1664525 + 1013904223 {
+			b = append(b, "abcdefghijklmnopqrstuvwxyz234567"[x>>27])
+		}
+		return string(b)
+	}
+	got := load(t, s, u.ID, packed(t, userdata.Info{}, []userdata.Feed{{URL: address(2000)}, {URL: address(2001)}, {URL: address(5000)}, {URL: "https://b.example/"}}))
+	if got != (counts{Feeds: 2, Skipped: 2}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// All of these are the same feed, but the articles may use any of the addresses.
+func TestImportTooManyFeeds(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u := newUser(t, s, "ann", true)
+	var feeds []userdata.Feed
+	for i := range 7 {
+		feeds = append(feeds, userdata.Feed{URL: fmt.Sprintf("https://a.example/#%d%s", i, strings.Repeat("x", 3<<20))})
+	}
+	if got := load(t, s, u.ID, packed(t, userdata.Info{}, feeds[:6])); got != (counts{Feeds: 1}) {
+		t.Errorf("%+v", got)
+	}
+	_, err := s.ImportUserData(ctx, u.ID, openData(t, packed(t, userdata.Info{}, feeds)), func(int) {})
+	if err != userdata.ErrTooMany {
+		t.Error(err)
+	}
+}

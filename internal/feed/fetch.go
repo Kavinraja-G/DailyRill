@@ -74,6 +74,9 @@ func CleanURL(s string) (string, error) {
 	return u.String(), nil
 }
 
+// maxURL is what works everywhere. Postgres refuses to index much longer ones.
+const maxURL = 2000
+
 func normalizeURL(s string) (*url.URL, error) {
 	s = strings.TrimSpace(s)
 	switch {
@@ -87,6 +90,9 @@ func normalizeURL(s string) (*url.URL, error) {
 		return nil, ErrBadURL
 	}
 	u.Fragment, u.RawFragment = "", ""
+	if len(u.String()) > maxURL {
+		return nil, ErrBadURL
+	}
 	return u, nil
 }
 
@@ -148,7 +154,9 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, etag, lastModified string
 		if moved.User == nil && moved.Host == u.Host && (moved.Scheme == u.Scheme || moved.Scheme == "https") {
 			moved.User = u.User
 		}
-		r.movedTo = moved.String()
+		if to := moved.String(); len(to) <= maxURL {
+			r.movedTo = to
+		}
 	}
 	if r.status == http.StatusNotModified && (etag != "" || lastModified != "") {
 		return r, nil

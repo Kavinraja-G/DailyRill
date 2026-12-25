@@ -110,6 +110,7 @@ func TestOtherFiles(t *testing.T) {
 		"text":              {[]byte("hello"), ErrNotData},
 		"cut short":         {good[:len(good)-30], ErrNotData},
 		"another zip":       {pack(t, "a.txt", "hello"), ErrNotData},
+		"one feed's export": {pack(t, "feed_2026-12-25_2_2.json", "{}"), ErrPartial},
 		"other export":      {pack(t, "feeds_2026-12-25.opml.xml", "<opml/>", "starred_2026-12-25.json", "{}"), ErrPartial},
 		"no articles":       {pack(t, infoName, head, feedsName, ""), ErrNotData},
 		"another format":    {pack(t, infoName, `{"format":"x","version":1}`, feedsName, "", articlesName, ""), ErrNotData},

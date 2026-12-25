@@ -33,7 +33,7 @@ The file is a zip with three text files (UTF-8):
 {"url":"https://example.com/feed.xml","site_url":"https://example.com/","title":"Example","custom_title":"My example","folder":["News","Technology"]}
 ```
 
-Only `url` is required. `title` is the feed's own, `custom_title` the one the person gave it. Without `folder`, the feed is at the top level.
+Only `url` is required. It may have up to 2,000 characters. `title` is the feed's own, `custom_title` the one the person gave it. Without `folder`, the feed is at the top level.
 
 ## articles.jsonl
 

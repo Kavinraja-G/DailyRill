@@ -488,3 +488,24 @@ func TestLargeFeedsAreParsedOneAtATime(t *testing.T) {
 		}
 	}
 }
+
+func TestLongAddresses(t *testing.T) {
+	t.Parallel()
+	const start = "https://a.example/"
+	if _, err := CleanURL(start + strings.Repeat("x", maxURL-len(start))); err != nil {
+		t.Error(err)
+	}
+	if _, err := CleanURL(start + strings.Repeat("x", maxURL-len(start)+1)); !errors.Is(err, ErrBadURL) {
+		t.Error("too long:", err)
+	}
+	// A feed that moves to a very long address is read, but keeps its old one.
+	feed := static(t, "text/xml", []byte(`<rss version="2.0"><channel><title>T</title><item><title>x</title></item></channel></rss>`))
+	for length, kept := range map[int]bool{100: false, 3000: true} {
+		moved := httptest.NewServer(http.RedirectHandler(feed.URL+"/"+strings.Repeat("x", length), http.StatusMovedPermanently))
+		res, err := newFetcher().Fetch(context.Background(), Request{URL: moved.URL})
+		moved.Close()
+		if err != nil || (res.MovedTo == "") != kept {
+			t.Errorf("moved to %d characters: %.60q %v", length, res.MovedTo, err)
+		}
+	}
+}
