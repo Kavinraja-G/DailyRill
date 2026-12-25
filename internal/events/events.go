@@ -17,7 +17,8 @@ type Event struct {
 }
 
 const (
-	// FeedUpdated is sent after every fetch, including failed ones.
+	// FeedUpdated is sent when a fetch brought something new, or when a feed
+	// starts or stops failing.
 	FeedUpdated = "feed.updated"
 	// FeedsDue is sent when feeds were added or should be refreshed now.
 	FeedsDue = "feeds.due"

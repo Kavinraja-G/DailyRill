@@ -79,8 +79,7 @@ func (e *env) user(name string, admin bool) (store.User, string) {
 	e.t.Helper()
 	u, err := e.d.Store.CreateUser(ctx, name, passwordHash(), admin)
 	e.check(err)
-	token, hash, err := auth.NewToken()
-	e.check(err)
+	token, hash := auth.NewToken()
 	e.check(e.d.Store.CreateSession(ctx, store.NewSession{TokenHash: hash, UserID: u.ID, TTL: time.Hour}))
 	return u, token
 }

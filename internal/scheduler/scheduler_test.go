@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -78,6 +79,7 @@ func (f *fakeFetcher) count(url string) int {
 
 type env struct {
 	*Scheduler
+	dir   string
 	st    *store.Store
 	bus   *events.Bus
 	fetch *fakeFetcher
@@ -86,7 +88,8 @@ type env struct {
 
 func setup(t *testing.T, workers int) *env {
 	t.Helper()
-	st, err := store.Open(ctx, t.TempDir())
+	dir := t.TempDir()
+	st, err := store.Open(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +98,7 @@ func setup(t *testing.T, workers int) *env {
 		t.Fatal(err)
 	}
 	f, bus := &fakeFetcher{}, events.NewBus()
-	return &env{New(st, f, bus, slog.New(slog.DiscardHandler), workers), st, bus, f, u}
+	return &env{New(st, f, bus, slog.New(slog.DiscardHandler), workers), dir, st, bus, f, u}
 }
 
 // add puts feeds in the store that are due at once.
@@ -168,6 +171,77 @@ func TestLimits(t *testing.T) {
 	})
 }
 
+// With a full disk, a feed stays due. That must not turn into an attack on its website.
+func TestSavingFails(t *testing.T) {
+	bubble(t, 8, func(t *testing.T, e *env, start func() func()) {
+		const url = "https://a.example/"
+		e.add(t, e.user.ID, url)
+		db, err := sql.Open("sqlite", e.dir+"/dailyrill.db?_pragma=busy_timeout(5000)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		run := func(q string) {
+			t.Helper()
+			if _, err := db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run("CREATE TRIGGER full BEFORE UPDATE ON feeds BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END")
+		e.fetch.takes = time.Second
+		start()
+		time.Sleep(10 * time.Minute)
+		if n := e.fetch.count(url); n < 5 || n > 11 {
+			t.Errorf("fetched %d times in ten minutes", n)
+		}
+		run("DROP TRIGGER full")
+		time.Sleep(2 * time.Minute)
+		if f := e.feeds(t)[0]; f.LastFetchAt == nil || f.Unread != 1 {
+			t.Errorf("not saved after there was room again: %+v", f)
+		}
+	})
+}
+
+// Every message makes each open page load its lists again.
+func TestNewsOnlyIfSomethingChanged(t *testing.T) {
+	bubble(t, 8, func(t *testing.T, e *env, start func() func()) {
+		const url = "https://plain.example/" // has no icon, which would be news as well
+		news, cancel := e.bus.Subscribe(e.user.ID)
+		defer cancel()
+		e.add(t, e.user.ID, url)
+		start()
+		expect := func(what string, wait time.Duration, fetches, messages int) {
+			t.Helper()
+			before := e.fetch.count(url)
+			time.Sleep(wait)
+			if fetched := e.fetch.count(url) - before; fetched < fetches {
+				t.Fatalf("%s: fetched only %d times", what, fetched)
+			}
+			got := 0
+			for len(news) > 0 {
+				<-news
+				got++
+			}
+			if got != messages {
+				t.Errorf("%s: %d messages, want %d", what, got, messages)
+			}
+		}
+		fail := func(err error) {
+			e.fetch.mu.Lock()
+			e.fetch.err = err
+			e.fetch.mu.Unlock()
+		}
+		expect("the first fetch", time.Minute, 1, 1)
+		expect("nothing new", 24*time.Hour, 3, 0)
+		fail(errors.New("the site is down"))
+		expect("starts to fail", 10*time.Hour, 2, 1)
+		fail(errors.New("the site is gone"))
+		expect("fails in another way", 12*time.Hour, 1, 1)
+		fail(nil)
+		expect("works again", 24*time.Hour, 1, 1)
+	})
+}
+
 func TestNoOverlapAndWake(t *testing.T) {
 	bubble(t, 8, func(t *testing.T, e *env, start func() func()) {
 		const slow = "https://a.example/"
@@ -213,17 +287,16 @@ func TestBackoff(t *testing.T) {
 				const url = "https://a.example/"
 				e.add(t, e.user.ID, url)
 				e.fetch.err = c.err
-				ch, cancel := e.bus.Subscribe(e.user.ID)
-				defer cancel()
 				start()
-				for i := range c.waits {
-					<-ch
+				for i := range len(c.waits) + 1 {
 					f := e.feeds(t)[0]
+					for end := time.Now().Add(48 * time.Hour); f.ErrorCount <= i && time.Now().Before(end); f = e.feeds(t)[0] {
+						time.Sleep(time.Minute)
+					}
 					if f.ErrorCount != i+1 || f.LastError != c.err.Error() {
 						t.Fatalf("after %d failures: %+v", i+1, f)
 					}
 				}
-				<-ch
 				calls := e.fetch.calls[url]
 				for i, least := range c.waits {
 					// Up to 10% jitter, and the next poll.

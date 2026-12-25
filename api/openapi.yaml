@@ -603,7 +603,7 @@ paths:
       operationId: streamEvents
       summary: Server-sent events telling the client what to reload
       responses:
-        "200": { description: "Events named `feed.updated` with data `{feed_id, new_articles}`", content: { text/event-stream: { schema: { type: string } } } }
+        "200": { description: "Events named `feed.updated` with data `{feed_id, new_articles}`, sent when there is something new or when a feed starts or stops failing", content: { text/event-stream: { schema: { type: string } } } }
         default: { $ref: "#/components/responses/Error" }
   /admin/backups:
     get:

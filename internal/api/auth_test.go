@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/tls"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -50,6 +51,41 @@ func TestLoginThrottle(t *testing.T) {
 	}
 	expect("same client, new claim", try("10.0.0.2:1", "203.0.113.201, 198.51.100.7", badLogin), 429)
 	expect("another client", try("10.0.0.1:1", "198.51.100.8", login), 200)
+}
+
+// Ways to look like someone new with every guess.
+func TestLoginThrottleHolds(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.user("root", true)
+	const hidden = `\u0000` // the database leaves these out
+	for name, guess := range map[string]func(i int) req{
+		"hidden characters": func(i int) req {
+			return req{remote: "192.0.2.1:1", body: strings.Replace(badLogin, "root", strings.Repeat(hidden, i)+"ro"+strings.Repeat(hidden, i)+"ot", 1)}
+		},
+		"spaces and hidden characters": func(i int) req {
+			return req{remote: "192.0.2.2:1", body: strings.Replace(badLogin, "root", strings.Repeat(" "+hidden, i)+"root", 1)}
+		},
+		"one IPv6 network": func(i int) req {
+			return req{remote: fmt.Sprintf("[2001:db8:1:2:%x::1]:1", i), body: badLogin}
+		},
+	} {
+		got := map[int]int{}
+		for i := range 20 {
+			q := guess(i)
+			q.method, q.path = "POST", "/session"
+			got[e.serve(q).Code]++
+		}
+		if got[401] != 5 || got[429] != 15 {
+			t.Errorf("%s: %v, but only 5 guesses may be checked", name, got)
+		}
+	}
+	// Another customer is not locked out, nor is an IPv4 address in its IPv6 form.
+	for _, remote := range []string{"[2001:db8:1:3::1]:1", "[::ffff:192.0.2.9]:1"} {
+		if w := e.serve(req{method: "POST", path: "/session", body: login, remote: remote}); w.Code != 200 {
+			t.Errorf("%s: %d %s", remote, w.Code, w.Body)
+		}
+	}
 }
 
 func TestParallelGuesses(t *testing.T) {

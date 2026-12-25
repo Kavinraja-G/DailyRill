@@ -47,6 +47,9 @@ type server struct {
 	oidcStarts chan struct{}
 	// imports limits how many large files are worked on at once.
 	imports chan struct{}
+	// fetches is the same for people who wait for a website. Each may hold a large
+	// feed in memory.
+	fetches chan struct{}
 	// freshLogin is how old a login may be for changes to what protects accounts.
 	freshLogin time.Duration
 	routes     []string
@@ -63,7 +66,7 @@ func New(d Deps) http.Handler {
 }
 
 func build(d Deps) (http.Handler, *server) {
-	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4), imports: make(chan struct{}, 2), freshLogin: recentLogin}
+	s := &server{Deps: d, logins: make(chan struct{}, 4), oidcStarts: make(chan struct{}, 4), imports: make(chan struct{}, 2), fetches: make(chan struct{}, 4), freshLogin: recentLogin}
 	mux := http.NewServeMux()
 	public := func(route string, h publicHandler) {
 		s.routes = append(s.routes, route)
@@ -324,6 +327,21 @@ func (s *server) clientIP(r *http.Request) string {
 	return host
 }
 
+// clientNetwork is what failed logins are counted for. With IPv6, a single
+// customer has a whole /64 network, so the address alone would mean nothing.
+func (s *server) clientNetwork(r *http.Request) string {
+	host := s.clientIP(r)
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	if ip = ip.Unmap(); ip.Is4() {
+		return ip.String()
+	}
+	network, _ := ip.Prefix(64) // fails only for lengths that do not exist
+	return network.String()
+}
+
 func (s *server) trusted(host string) bool {
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
@@ -345,7 +363,13 @@ func (s *server) isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || (s.trusted(host) && r.Header.Get("X-Forwarded-Proto") == "https")
 }
 
-// slowFetch bounds requests that wait for another website.
-func slowFetch(r *http.Request) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(r.Context(), 45*time.Second)
+// slowFetch bounds requests that wait for another website, in time and in number.
+func (s *server) slowFetch(r *http.Request) (ctx context.Context, done func(), err error) {
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	release, err := takeSlot(r.WithContext(ctx), s.fetches)
+	if err != nil {
+		cancel()
+		return nil, nil, &apiError{http.StatusServiceUnavailable, "busy", "The server is busy with other websites. Try again in a moment."}
+	}
+	return ctx, func() { release(); cancel() }, nil
 }

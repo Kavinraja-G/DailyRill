@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -97,15 +96,8 @@ func (o *OIDC) Start(ctx context.Context, linkUserID int64, ask bool) (redirectU
 	if err != nil {
 		return "", "", err
 	}
-	state, err = randomString()
-	if err != nil {
-		return "", "", err
-	}
-	nonce, err := randomString()
-	if err != nil {
-		return "", "", err
-	}
-	verifier := oauth2.GenerateVerifier()
+	state = rand.Text()
+	nonce, verifier := rand.Text(), oauth2.GenerateVerifier()
 	now := o.now()
 	login := Pending{Kind: pendingOIDC, UserID: linkUserID, Data: nonce + " " + verifier, Expires: now.Add(pendingTTL)}
 	if err := o.pending.SavePending(ctx, state, login, now); err != nil {
@@ -280,14 +272,6 @@ func (o *OIDC) oauthConfig(provider *oidc.Provider) *oauth2.Config {
 		Endpoint:     provider.Endpoint(),
 		Scopes:       o.cfg.Scopes,
 	}
-}
-
-func randomString() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("auth: generate random value: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 func stringClaim(claims map[string]any, name string) string {

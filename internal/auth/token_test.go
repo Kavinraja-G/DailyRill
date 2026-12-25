@@ -8,10 +8,7 @@ import (
 )
 
 func TestToken(t *testing.T) {
-	token, hash, err := NewToken()
-	if err != nil {
-		t.Fatal(err)
-	}
+	token, hash := NewToken()
 	if raw, err := base64.RawURLEncoding.DecodeString(token); err != nil || len(raw) != 32 {
 		t.Fatalf("bad token: %d bytes, %v", len(raw), err)
 	}
@@ -19,7 +16,7 @@ func TestToken(t *testing.T) {
 	if !bytes.Equal(hash, sum[:]) || !bytes.Equal(HashToken(token), hash) {
 		t.Fatal("hash mismatch")
 	}
-	if other, _, _ := NewToken(); other == token {
+	if other, _ := NewToken(); other == token {
 		t.Fatal("tokens repeat")
 	}
 }

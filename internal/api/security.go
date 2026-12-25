@@ -82,10 +82,7 @@ func cookieValue(r *http.Request, name string) string {
 
 // startStep remembers something under a new token, which the browser gets as a cookie.
 func (s *server) startStep(w http.ResponseWriter, r *http.Request, cookie, kind string, userID int64, data string) error {
-	token, _, err := auth.NewToken()
-	if err != nil {
-		return err
-	}
+	token, _ := auth.NewToken()
 	now := time.Now()
 	if err := s.Store.SavePending(r.Context(), token, auth.Pending{Kind: kind, UserID: userID, Data: data, Expires: now.Add(stepTTL)}, now); err != nil {
 		return err
@@ -139,7 +136,7 @@ func (s *server) secondStep(w http.ResponseWriter, r *http.Request) error {
 	// have their own count, so that an attacker cannot block the owner's way in.
 	key, limits, hint, wrong := secondKey(u.ID), store.SecondStepLimits, "A recovery code still works. ", errWrongCode
 	if in.RecoveryCode != "" {
-		key, limits, hint, wrong = "recovery\x00"+s.clientIP(r)+"\x00"+strconv.FormatInt(u.ID, 10), store.PasswordLimits, "", errWrongRecovery
+		key, limits, hint, wrong = "recovery\x00"+s.clientNetwork(r)+"\x00"+strconv.FormatInt(u.ID, 10), store.PasswordLimits, "", errWrongRecovery
 	}
 	if err := s.guess(w, r, key, limits, hint); err != nil {
 		return err

@@ -109,8 +109,11 @@ func (s *server) createFeed(w http.ResponseWriter, r *http.Request, u store.User
 	if len(in.URL) > 2048 || len(in.Title) > 300 {
 		return badRequest("The address or title is too long.")
 	}
-	ctx, cancel := slowFetch(r)
-	defer cancel()
+	ctx, done, err := s.slowFetch(r)
+	if err != nil {
+		return err
+	}
+	defer done()
 	f, err := s.Scheduler.Subscribe(ctx, u.ID, in.URL, strings.TrimSpace(in.Title), in.FolderID)
 	if errors.Is(err, store.ErrConflict) {
 		return &apiError{http.StatusConflict, "already_subscribed", "You already follow this feed."}
@@ -130,8 +133,11 @@ func (s *server) discoverFeeds(w http.ResponseWriter, r *http.Request, _ store.U
 	if len(in.URL) > 2048 {
 		return badRequest("The address is too long.")
 	}
-	ctx, cancel := slowFetch(r)
-	defer cancel()
+	ctx, done, err := s.slowFetch(r)
+	if err != nil {
+		return err
+	}
+	defer done()
 	list, err := s.Fetcher.Discover(ctx, in.URL)
 	if err != nil {
 		return &scheduler.FetchError{Err: err}

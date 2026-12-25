@@ -21,6 +21,7 @@ const (
 	minInterval = 15 * time.Minute
 	maxInterval = 6 * time.Hour
 	maxBackoff  = 24 * time.Hour
+	savePause   = time.Minute
 	rateWindow  = 30 * 24 * time.Hour
 )
 
@@ -133,6 +134,12 @@ func (s *Scheduler) fetch(ctx context.Context, f store.Feed) {
 	}
 	if _, err := s.save(ctx, f, res, err); err != nil && !harmless(err) && ctx.Err() == nil {
 		s.log.Error("could not save feed", "feed", f.ID, "error", err)
+		// The feed is still due. Without a pause it would be fetched again and again,
+		// for as long as the disk is full.
+		select {
+		case <-ctx.Done():
+		case <-time.After(savePause):
+		}
 	}
 }
 
@@ -183,7 +190,10 @@ func (s *Scheduler) save(ctx context.Context, f store.Feed, res *feed.Result, fe
 	added, err := s.store.SaveFetch(ctx, out)
 	if err == nil {
 		s.wakeIcons()
-		s.bus.Publish(events.Event{Name: events.FeedUpdated, UserID: f.UserID, Data: events.FeedUpdate{FeedID: f.ID, NewArticles: added}})
+		// Every open page loads its lists again after this, so only if they changed.
+		if added > 0 || f.LastFetchAt == nil || out.Error != f.LastError {
+			s.bus.Publish(events.Event{Name: events.FeedUpdated, UserID: f.UserID, Data: events.FeedUpdate{FeedID: f.ID, NewArticles: added}})
+		}
 	}
 	return added, err
 }

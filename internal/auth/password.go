@@ -40,9 +40,7 @@ var errBadHash = errors.New("auth: malformed password hash")
 
 func HashPassword(ctx context.Context, password string) (string, error) {
 	salt := make([]byte, saltLen)
-	if _, err := rand.Read(salt); err != nil {
-		return "", fmt.Errorf("auth: generate salt: %w", err)
-	}
+	rand.Read(salt) // never fails
 	key, err := deriveKey(ctx, password, salt, argonTime, argonMemory, argonThreads, keyLen)
 	if err != nil {
 		return "", err

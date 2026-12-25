@@ -2082,7 +2082,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Events named `feed.updated` with data `{feed_id, new_articles}` */
+            /** @description Events named `feed.updated` with data `{feed_id, new_articles}`, sent when there is something new or when a feed starts or stops failing */
             200: {
                 headers: {
                     [name: string]: unknown;

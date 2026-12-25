@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -189,5 +193,39 @@ func TestMarkReadUpToListMaxID(t *testing.T) {
 	unread := e.articles(token, "?unread=true").Articles
 	if !strings.Contains(body, `"marked":2`) || len(unread) != 1 || unread[0].Title != "later" {
 		t.Errorf("%s, unread %+v", body, unread)
+	}
+}
+
+// Each of these may hold a large feed in memory.
+func TestFollowingManyAtOnce(t *testing.T) {
+	t.Parallel()
+	var active, peak atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := active.Add(1)
+		defer active.Add(-1)
+		for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
+		}
+		time.Sleep(50 * time.Millisecond)
+		fmt.Fprint(w, `<rss version="2.0"><channel><title>T</title></channel></rss>`)
+	}))
+	defer site.Close()
+	e := newEnv(t)
+	_, token := e.user("root", true)
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			path, want := "/feeds", 201
+			if i%2 == 0 {
+				path, want = "/feeds/discover", 200
+			}
+			w := e.serve(req{method: "POST", path: path, body: fmt.Sprintf(`{"url":"%s/%d"}`, site.URL, i), token: token})
+			if w.Code != want {
+				t.Errorf("%s: %d %s", path, w.Code, w.Body)
+			}
+		})
+	}
+	wg.Wait()
+	if n := peak.Load(); n > 4 || n < 2 {
+		t.Errorf("%d at once", n)
 	}
 }

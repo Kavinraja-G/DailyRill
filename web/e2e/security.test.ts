@@ -234,8 +234,10 @@ test('a request with the old cookie does not log the page out', async ({ page, c
 	expect(refused).toBe(1);
 	await expect(inside(page)).toBeVisible();
 
+	// The page may notice by itself before this, when it looks for news. So it is a
+	// key and not a click, which would wait for a button that is gone.
 	await context.clearCookies();
-	await page.getByRole('button', { name: 'Check for new articles' }).click();
+	await page.keyboard.press('r');
 	await expect(page).toHaveURL(/\/login$/);
 });
 

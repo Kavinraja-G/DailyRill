@@ -95,7 +95,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Counted per address and name, never per name alone: otherwise anyone
 	// could lock a user out by guessing badly.
-	key := s.clientIP(r) + "\x00" + strings.ToLower(strings.TrimSpace(in.Username))
+	// The name is cleaned first as the database does it. Otherwise hidden characters
+	// in it would give the same account a new count.
+	name := strings.TrimSpace(store.CleanText(in.Username))
+	key := s.clientNetwork(r) + "\x00" + strings.ToLower(name)
 	release, err := takeSlot(r, s.logins)
 	if err != nil {
 		return err
@@ -105,7 +108,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if err := s.guess(w, r, key, store.PasswordLimits, ""); err != nil {
 		return err
 	}
-	u, err := s.Store.UserByName(r.Context(), strings.TrimSpace(in.Username))
+	u, err := s.Store.UserByName(r.Context(), name)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
@@ -136,10 +139,7 @@ func takeSlot(r *http.Request, slots chan struct{}) (release func(), err error) 
 }
 
 func (s *server) startSession(w http.ResponseWriter, r *http.Request, u store.User) error {
-	token, hash, err := auth.NewToken()
-	if err != nil {
-		return err
-	}
+	token, hash := auth.NewToken()
 	if err := s.Store.CreateSession(r.Context(), store.NewSession{TokenHash: hash, Replaces: tokenHash(r), UserID: u.ID, TTL: sessionTTL,
 		Browser: r.UserAgent(), Address: s.clientIP(r)}); err != nil {
 		return err
@@ -410,7 +410,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request, me store.Use
 	}
 	if in.Password != nil {
 		if id == me.ID {
-			return badRequest("Change your own password under your account, where your current one is checked.")
+			return badRequest("Change your own password under Settings > Security.")
 		}
 		who, err := s.Store.User(r.Context(), id)
 		if err != nil {

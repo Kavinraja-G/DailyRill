@@ -4,17 +4,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"fmt"
 )
 
 // NewToken returns a random token for the client and the hash to store.
-func NewToken() (token string, hash []byte, err error) {
+func NewToken() (token string, hash []byte) {
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", nil, fmt.Errorf("auth: generate token: %w", err)
-	}
+	rand.Read(b) // never fails
 	token = base64.RawURLEncoding.EncodeToString(b)
-	return token, HashToken(token), nil
+	return token, HashToken(token)
 }
 
 func HashToken(token string) []byte {
