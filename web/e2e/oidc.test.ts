@@ -52,7 +52,7 @@ const test = base.extend<{ provider: Provider }>({
 		http.close();
 	},
 	env: async ({ provider }, use) =>
-		use({ ...(await ownAddress()), DAILYRILL_OIDC_ISSUER: provider.url, DAILYRILL_OIDC_CLIENT_ID: 'dailyrill', DAILYRILL_OIDC_CLIENT_SECRET: 's', DAILYRILL_OIDC_NAME: 'Homelab' })
+		use({ ...ownAddress(), DAILYRILL_OIDC_ISSUER: provider.url, DAILYRILL_OIDC_CLIENT_ID: 'dailyrill', DAILYRILL_OIDC_CLIENT_SECRET: 's', DAILYRILL_OIDC_NAME: 'Homelab' })
 });
 
 test('connect a login provider, log in with it, and confirm with it', async ({ page, data, provider }) => {

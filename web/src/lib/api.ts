@@ -185,6 +185,7 @@ export const api = {
 		ok(client.PATCH('/articles/{id}', { ...id(article), body })),
 	markRead: (body: { max_id: number; feed_id?: number; folder_id?: number }) =>
 		ok(client.POST('/articles/mark-read', { body })),
+	undoMarkRead: (changes: number[]) => ok(client.POST('/articles/mark-read/undo', { body: { changes } })),
 
 	async exportOPML(): Promise<Blob> {
 		const res = await fetch(base() + '/opml', { credentials: 'include' }).catch(() => {

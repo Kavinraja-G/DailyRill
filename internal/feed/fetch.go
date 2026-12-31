@@ -100,6 +100,7 @@ type response struct {
 	status      int
 	header      http.Header
 	body        []byte
+	cut         bool // the body was longer than allowed, this is its start
 	final       *url.URL
 	movedTo     string
 	contentType string
@@ -164,20 +165,21 @@ func (f *Fetcher) get(ctx context.Context, u *url.URL, etag, lastModified string
 	if r.status < 200 || r.status > 299 {
 		return nil, &StatusError{Code: r.status, RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	}
-	r.body, err = f.readBody(resp)
+	r.body, r.cut, err = f.readBody(resp)
 	if err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
-func (f *Fetcher) readBody(resp *http.Response) ([]byte, error) {
+// readBody reads as much as is allowed, and reports whether there was more.
+func (f *Fetcher) readBody(resp *http.Response) (body []byte, cut bool, err error) {
 	br := bufio.NewReader(resp.Body)
 	var src io.Reader = br
 	enc := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 	magic, err := br.Peek(2)
 	if err != nil && err != io.EOF {
-		return nil, networkError(err)
+		return nil, false, networkError(err)
 	}
 	// Some servers send gzipped files without saying so.
 	isGzip := len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b
@@ -185,20 +187,20 @@ func (f *Fetcher) readBody(resp *http.Response) ([]byte, error) {
 	case isGzip:
 		zr, err := gzip.NewReader(br)
 		if err != nil {
-			return nil, &friendly{"the site sent a damaged compressed response", err}
+			return nil, false, &friendly{"the site sent a damaged compressed response", err}
 		}
 		src = zr
 	case enc != "" && enc != "identity" && enc != "gzip" && enc != "x-gzip":
-		return nil, errors.New("the site used a compression method that is not supported")
+		return nil, false, errors.New("the site used a compression method that is not supported")
 	}
-	body, err := io.ReadAll(io.LimitReader(src, f.opts.MaxBytes+1))
+	body, err = io.ReadAll(io.LimitReader(src, f.opts.MaxBytes+1))
 	if err != nil {
-		return nil, networkError(err)
+		return nil, false, networkError(err)
 	}
 	if int64(len(body)) > f.opts.MaxBytes {
-		return nil, ErrTooLarge
+		return body[:f.opts.MaxBytes], true, nil
 	}
-	return body, nil
+	return body, false, nil
 }
 
 const bigFeedBytes = 1 << 20
@@ -213,6 +215,9 @@ func (f *Fetcher) parse(ctx context.Context, r *response) (*Parsed, error) {
 		case <-ctx.Done():
 			return nil, networkError(ctx.Err())
 		}
+	}
+	if r.cut {
+		return parseStart(r.body, r.contentType, r.final)
 	}
 	return parse(r.body, r.contentType, r.final)
 }

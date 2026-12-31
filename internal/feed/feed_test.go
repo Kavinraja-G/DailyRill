@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -300,11 +301,11 @@ func TestItemFallbacks(t *testing.T) {
 <item><title>`+long+`</title><media:thumbnail url="https://e.com/t.jpg"/><link>javascript:alert(1)</link></item>
 <item><guid>g</guid><enclosure url="/e.jpg" type="image/jpeg" length="1"/><pubDate>Mon, 02 Jan 2006 15:04:05 GMT</pubDate></item>
 </channel></rss>`)
-	if len(p.Items) != 4 {
+	if len(p.Items) != 5 {
 		t.Fatal(len(p.Items))
 	}
-	a, b, c, d := p.Items[0], p.Items[1], p.Items[2], p.Items[3]
-	if a.GUID != "https://e.com/1" || a.Title != "https://e.com/1" || !a.Published.IsZero() {
+	a, b, c, d := p.Items[0], p.Items[2], p.Items[3], p.Items[4]
+	if a.Title != "https://e.com/1" || !a.Published.IsZero() {
 		t.Errorf("%+v", a)
 	}
 	if len(b.GUID) != 64 || len([]rune(b.Title)) != 80 {
@@ -323,6 +324,105 @@ func TestItemFallbacks(t *testing.T) {
 	}
 	if n := len(parseString(t, `<rss version="2.0"><channel>`+many.String()+`</channel></rss>`).Items); n != 1000 {
 		t.Error(n)
+	}
+}
+
+// Without ids, the link tells articles apart, unless several have the same.
+func TestSharedLinks(t *testing.T) {
+	t.Parallel()
+	read := func(items string) (out []string) {
+		for _, it := range parseString(t, `<rss version="2.0"><channel>`+items+`</channel></rss>`).Items {
+			out = append(out, it.GUID)
+		}
+		return out
+	}
+	const (
+		monday  = `<item><title>Monday &amp; more</title><link>https://e.com/status</link></item>`
+		tuesday = `<item><title>Tuesday</title><link>https://e.com/status</link></item>`
+		alone   = `<item><title>Alone</title><link>https://e.com/alone</link></item>`
+		withID  = `<item><title>Has an id</title><guid>7</guid><link>https://e.com/alone</link></item>`
+	)
+	all := read(tuesday + monday + tuesday + alone + withID)
+	want := []string{SharedLinkGUID("https://e.com/status", "Tuesday"), SharedLinkGUID("https://e.com/status", "Monday & more"), "https://e.com/alone", "7"}
+	if !slices.Equal(all, want) {
+		t.Errorf("got  %q\nwant %q", all, want)
+	}
+	if again := read(monday + alone + tuesday); !slices.Equal(again, []string{want[1], want[2], want[0]}) {
+		t.Errorf("in another order: %q", again)
+	}
+	if twice := read(alone + alone); !slices.Equal(twice, []string{"https://e.com/alone"}) {
+		t.Errorf("one article listed twice: %q", twice)
+	}
+	untitled := read(`<item><description>a</description><link>https://e.com/x</link></item><item><description>b</description><link>https://e.com/x</link></item>`)
+	if len(untitled) != 2 {
+		t.Errorf("without titles: %q", untitled)
+	}
+}
+
+// The start of a feed is enough if it lists the newest articles first.
+func TestStartOfLargeFeed(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	filler := strings.Repeat("word жж ", 200)
+	items := func(entry, date, text string, day func(i int) int) string {
+		var b strings.Builder
+		tag := func(name, value string) string { return "<" + name + ">" + value + "</" + name + ">" }
+		for i := 0; b.Len() < 2*limit; i++ {
+			at := time.Date(2020, 1, 1+day(i), 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+			b.WriteString(tag(entry, tag("title", fmt.Sprint(i))+tag(date, at)+tag(text, "<![CDATA[</item> "+filler+"]]>")))
+		}
+		return b.String()
+	}
+	newest, oldest := func(i int) int { return -i }, func(i int) int { return i }
+	pinned := func(i int) int { return -i - 5000*max(0, 1-i) } // an old one stays at the top
+	zipped := func(s string) string {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		io.WriteString(zw, s)
+		zw.Close()
+		return b.String()
+	}
+	const rssHead = `<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>`
+	const atomHead = `<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title>`
+	const rdfHead = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>T</title></channel>`
+	utf16, _ := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder().String(rssHead + items("item", "pubDate", "description", newest))
+	for name, c := range map[string]struct {
+		body string
+		ok   bool
+	}{
+		"rss":          {rssHead + items("item", "pubDate", "description", newest), true},
+		"gzip":         {zipped(rssHead + items("item", "pubDate", "description", newest)), true},
+		"utf-16":       {utf16, true},
+		"atom":         {atomHead + items("entry", "updated", "summary", newest), true},
+		"rdf":          {rdfHead + items("item", "dc:date", "description", newest), true},
+		"pinned":       {rssHead + items("item", "pubDate", "description", pinned), true},
+		"oldest first": {rssHead + items("item", "pubDate", "description", oldest), false},
+		"one article":  {rssHead + "<item><title>" + strings.Repeat("x", 2*limit) + "</title></item></channel></rss>", false},
+		"json":         {`{"version":"https://jsonfeed.org/version/1.1","items":[{"id":"1","content_text":"` + strings.Repeat("x", 2*limit) + `"}]}`, false},
+		"web page":     {`<html><head><link rel="alternate" type="application/rss+xml" href="/feed"></head><body>` + strings.Repeat("<p>x</p>", limit), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := static(t, "text/xml", []byte(c.body))
+			f := New(Options{AllowPrivate: loopback, MaxBytes: limit})
+			res, err := f.Fetch(context.Background(), Request{URL: s.URL})
+			if !c.ok {
+				if !errors.Is(err, ErrTooLarge) {
+					t.Errorf("got %v", err)
+				}
+				if _, err := f.Discover(context.Background(), s.URL); !errors.Is(err, ErrTooLarge) {
+					t.Errorf("looking for feeds: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(res.Feed.Items); res.Feed.Title != "T" || n < 100 || n >= 1000 || res.Feed.Items[n-1].Title != fmt.Sprint(n-1) ||
+				!strings.HasSuffix(res.Feed.Items[n-1].Text, "жж") {
+				t.Errorf("%d articles, the last is %.200q", n, res.Feed.Items[n-1])
+			}
+		})
 	}
 }
 

@@ -150,6 +150,8 @@ func serve(ctx context.Context, cfg *config.Config) error {
 	var oidc *auth.OIDC
 	if cfg.OIDC != nil {
 		oidc = auth.NewOIDC(*cfg.OIDC, st)
+	} else if os.Getenv("DAILYRILL_OIDC_CLIENT_ID") != "" {
+		log.Warn("OIDC login is off, because DAILYRILL_OIDC_ISSUER is not set")
 	}
 	// Requests end with this context, so open event streams do not hold up shutdown.
 	reqCtx, endRequests := context.WithCancel(context.Background())

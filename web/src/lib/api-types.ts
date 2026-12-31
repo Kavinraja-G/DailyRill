@@ -614,6 +614,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/articles/mark-read/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back a mark-read
+         * @description Makes the articles unread again that were marked with these changes. Those that
+         *     were changed once more since then stay as they are.
+         */
+        post: operations["undoMarkRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/articles/{id}": {
         parameters: {
             query?: never;
@@ -1963,8 +1984,35 @@ export interface operations {
                 content: {
                     "application/json": {
                         marked: number;
+                        /** @description Pass these to mark-read/undo */
+                        changes: number[];
                     };
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    undoMarkRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    changes: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

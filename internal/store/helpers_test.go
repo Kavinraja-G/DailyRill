@@ -114,3 +114,10 @@ func openRaw(t testing.TB, path string) *sql.DB {
 	check(t, err)
 	return db
 }
+
+func markRead(t testing.TB, s *Store, userID, feedID, folderID, maxID int64) (int64, []int64) {
+	t.Helper()
+	n, changes, err := s.MarkRead(ctx, userID, feedID, folderID, maxID)
+	check(t, err)
+	return n, changes
+}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/userdata"
 )
 
@@ -29,6 +30,7 @@ type freshRSS struct {
 	feeds    string // queries
 	articles string
 	shared   map[sharedLink]bool
+	titles   map[sharedLink]int // articles that share a link, by the id made from link and title
 	scraped  []string
 	muted    []string
 	labels   int
@@ -48,7 +50,7 @@ func openFreshRSS(path string) (_ *freshRSS, err error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	f := &freshRSS{db: db, folders: map[int64][]string{}, urls: map[int64]string{}, shared: map[sharedLink]bool{}}
+	f := &freshRSS{db: db, folders: map[int64][]string{}, urls: map[int64]string{}, shared: map[sharedLink]bool{}, titles: map[sharedLink]int{}}
 	defer func() {
 		if err != nil {
 			db.Close()
@@ -106,12 +108,26 @@ func openFreshRSS(path string) (_ *freshRSS, err error) {
 		return nil, userdata.ErrDamaged
 	}
 	link := text("entry", "link", 100_000)
-	rows, err = db.Query("SELECT " + number("entry", "id_feed") + ", " + link + " FROM entry GROUP BY 1, 2 HAVING count(*) > 1 LIMIT 1000000")
+	feedAndLink := number("entry", "id_feed") + ", " + link
+	sharing := "SELECT " + feedAndLink + " FROM entry GROUP BY 1, 2 HAVING count(*) > 1 LIMIT 1000000"
+	rows, err = db.Query(sharing)
 	if _, err := collect(rows, err, func(sc scanner) (struct{}, error) {
 		var id int64
 		var link string
 		err := sc.Scan(&id, &link)
 		f.shared[shareOf(id, link)] = true
+		return struct{}{}, err
+	}); err != nil {
+		return nil, userdata.ErrDamaged
+	}
+	rows, err = db.Query("SELECT " + feedAndLink + ", " + text("entry", "title", 100_000) + ", count(*) FROM entry WHERE (" + feedAndLink + ") IN (" + sharing + ") GROUP BY 1, 2, 3 LIMIT 1000000")
+	if _, err := collect(rows, err, func(sc scanner) (struct{}, error) {
+		var id int64
+		var link, title string
+		var n int
+		err := sc.Scan(&id, &link, &title, &n)
+		link = html.UnescapeString(link)
+		f.titles[shareOf(id, sharedGUID(link, originalTitle(title, link)))] += n
 		return struct{}{}, err
 	}); err != nil {
 		return nil, userdata.ErrDamaged
@@ -259,13 +275,17 @@ func (f *freshRSS) article(sc scanner) (a userdata.Article, err error) {
 	}
 	shared := f.shared[shareOf(feedID, a.URL)]
 	a.URL = html.UnescapeString(a.URL)
-	// Many feeds escape titles once more than they should. FreshRSS shows them
-	// like that, but we do not.
-	a.Title = html.UnescapeString(html.UnescapeString(a.Title))
-	if a.Title == a.URL {
-		a.Title = "" // it had none
+	a.Title = originalTitle(a.Title, a.URL)
+	given := html.UnescapeString(a.GUID)
+	a.GUID = originalGUID(given, a.URL)
+	if a.GUID == "" && a.URL != "" && shared {
+		a.GUID = given
+		// Those with the same title too keep the id they have. With the one that the feed
+		// gets here, the next fetch would write the newest article over an older one.
+		if id := sharedGUID(a.URL, a.Title); a.Title != "" && f.titles[shareOf(feedID, id)] == 1 {
+			a.GUID = id
+		}
 	}
-	a.GUID = originalGUID(html.UnescapeString(a.GUID), a.URL, shared)
 	var authors []string
 	for _, name := range strings.Split(html.UnescapeString(a.Author), ";") {
 		if name = strings.TrimSpace(name); name != "" {
@@ -288,12 +308,32 @@ func (f *freshRSS) article(sc scanner) (a userdata.Article, err error) {
 	return a, nil
 }
 
+// originalTitle undoes what FreshRSS does to titles.
+func originalTitle(title, link string) string {
+	// Many feeds escape titles once more than they should. FreshRSS shows them
+	// like that, but we do not.
+	title = html.UnescapeString(html.UnescapeString(title))
+	if title == link {
+		return "" // it had none
+	}
+	return title
+}
+
+// sharedGUID is the id that a feed without ids gets here for an article whose
+// link others have too.
+func sharedGUID(link, title string) string {
+	it := feed.Item{URL: link, Title: title}
+	if !it.Clean() || it.URL == "" {
+		return ""
+	}
+	return feed.SharedLinkGUID(it.URL, it.Title)
+}
+
 // originalGUID undoes what FreshRSS does to the ids of articles, as far as the
 // link tells. With another id, the article would come back as a new one with the
 // next fetch. An empty id lets feed.Item.Clean choose the one that a feed without
-// ids gets here. That is the link, so it cannot be done if several articles in
-// the feed share it.
-func originalGUID(guid, link string, shared bool) string {
+// ids gets here.
+func originalGUID(guid, link string) string {
 	ascii := func(s string) string {
 		return strings.Map(func(r rune) rune {
 			if r > unicode.MaxASCII {
@@ -303,7 +343,7 @@ func originalGUID(guid, link string, shared bool) string {
 		}, s)
 	}
 	switch decoded, _ := url.PathUnescape(link); {
-	case !shared && len(guid) == 40 && strings.Trim(guid, "0123456789abcdef") == "" && !strings.Contains(link, guid):
+	case len(guid) == 40 && strings.Trim(guid, "0123456789abcdef") == "" && !strings.Contains(link, guid):
 		return "" // a checksum, made up because the feed has no ids
 	case len(guid) >= 767 && strings.HasPrefix(link, guid):
 		return link // cut off

@@ -4,6 +4,7 @@
 	import { layOut, streamPath, visible } from '#lib/rows.ts';
 	import type { View } from '#lib/session.svelte.ts';
 	import { stream } from '#lib/stream.svelte.ts';
+	import { FAR, swipe } from '#lib/swipe.ts';
 	import { longTime, shortTime } from '#lib/time.ts';
 	import FeedIcon from './FeedIcon.svelte';
 	import Icon from './Icon.svelte';
@@ -38,14 +39,24 @@
 		box?.scrollTo(0, 0);
 	}
 
-	/** Scrolls just enough to show an article, for keyboard use. */
+	/** Scrolls just enough to show an article. */
 	export function reveal(id: number) {
 		const row = layout.rows.find((r) => r.kind === 'articles' && r.items.some((a) => a.id === id));
 		if (!row) return;
 		const margin = 60;
 		if (row.top - margin < box.scrollTop) box.scrollTop = row.top - margin;
-		else if (row.top + row.height + margin > box.scrollTop + height) box.scrollTop = row.top + row.height + margin - height;
+		else if (row.top + row.height + margin > box.scrollTop + box.clientHeight) box.scrollTop = row.top + row.height + margin - box.clientHeight;
 	}
+
+	/** The article under a finger, and how far it was moved. */
+	let moved = $state({ id: 0, by: 0 });
+	const place = (a: Article) => `${a.id === moved.id ? moved.by : 0}px`;
+	const follow = (a: Article) =>
+		swipe(
+			'sideways',
+			(by) => (moved = { id: a.id, by }),
+			(by) => (by > 0 ? stream.setRead(a, !a.read) : stream.setStarred(a, !a.starred))
+		);
 
 	const wet = (i: number) => {
 		const a = articles[Math.min(Math.max(i, 0), articles.length - 1)];
@@ -59,6 +70,19 @@
 	<svg class="stream" viewBox="0 0 32 100" preserveAspectRatio="none" aria-hidden="true">
 		<path d={streamPath(before, here, after, bend)} class={here ? 'fill-water' : 'fill-bed'} />
 	</svg>
+{/snippet}
+
+<!-- What a swipe is about to do. It turns to its color once the finger may let go. -->
+{#snippet plan(a: Article)}
+	{#if a.id === moved.id && moved.by}
+		{const right = $derived(moved.by > 0)}
+		<span
+			aria-hidden="true"
+			class={['absolute inset-0 flex items-center rounded-lg px-5', !right && 'justify-end', Math.abs(moved.by) < FAR ? 'bg-bank-deep text-ink-soft' : [right ? 'bg-water' : 'bg-kingfisher', 'text-chalk']]}
+		>
+			{#if right}<Icon name={a.read ? 'unread' : 'check'} filled={a.read} size={24} />{:else}<Icon name="star" filled={!a.starred} size={24} />{/if}
+		</span>
+	{/if}
 {/snippet}
 
 {#snippet meta(a: Article)}
@@ -87,42 +111,56 @@
 					{const a = $derived(row.items[0])}
 					{@render piece(wet(row.first - 1), !a.read, wet(row.first + 1), bend(a))}
 					{#if a.starred}<span class="pebble" style:left="{0.5 + 0.55 + bend(a) / 16}rem"></span>{/if}
-					<a
-						href={href(a.id)}
-						data-sveltekit-reset="false"
-						aria-current={a.id === openID ? 'true' : undefined}
-						class={['mr-2 ml-9 flex h-full items-center gap-3 rounded-lg py-2 pr-2 pl-2', a.id === openID ? 'bg-water-pale' : 'hover:bg-bank']}
-					>
-						<span class="flex min-w-0 flex-1 flex-col gap-1">
-							{@render meta(a)}
-							<span class={[wide ? 'truncate' : 'line-clamp-2', 'leading-snug', a.read ? 'text-ink-soft' : 'font-semibold']}>
-								{#if !a.read}<span class="sr-only">Unread:</span>{/if}
-								{#if a.starred}<span class="sr-only">Starred:</span>{/if}
-								{a.title}
+					<div class={['relative mr-2 ml-9 h-full', a.id === moved.id && moved.by && 'overflow-hidden rounded-lg']}>
+						{@render plan(a)}
+						<a
+							href={href(a.id)}
+							data-sveltekit-reset="false"
+							aria-current={a.id === openID ? 'true' : undefined}
+							{@attach follow(a)}
+							style:translate={place(a)}
+							class={['flex h-full items-center gap-3 rounded-lg p-2', a.id !== moved.id || !moved.by ? 'transition-[translate]' : 'bg-chalk', a.id === openID ? 'bg-water-pale' : 'hover:bg-bank']}
+						>
+							<span class="flex min-w-0 flex-1 flex-col gap-1">
+								{@render meta(a)}
+								<span class={[wide ? 'truncate' : 'line-clamp-2', 'leading-snug', a.read ? 'text-ink-soft' : 'font-semibold']}>
+									{#if !a.read}<span class="sr-only">Unread:</span>{/if}
+									{#if a.starred}<span class="sr-only">Starred:</span>{/if}
+									{a.title}
+								</span>
+								{#if wide}<span class="truncate text-sm text-ink-soft">{a.excerpt}</span>{/if}
 							</span>
-							{#if wide}<span class="truncate text-sm text-ink-soft">{a.excerpt}</span>{/if}
-						</span>
-						{#if a.image_url}
-							<img src={a.image_url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class={['h-16 w-20 shrink-0 rounded-md bg-bank object-cover', a.read && 'opacity-60']} onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />
-						{/if}
-					</a>
+							{#if a.image_url}
+								<img src={a.image_url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class={['h-16 w-20 shrink-0 rounded-md bg-bank object-cover', a.read && 'opacity-60']} onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />
+							{/if}
+						</a>
+					</div>
 				{:else}
 					<div class="grid h-full gap-4 px-4 pb-4" style:grid-template-columns="repeat({columns}, minmax(0, 1fr))">
 						{#each row.items as a (a.id)}
-							<a href={href(a.id)} data-sveltekit-reset="false" class="flex min-h-0 flex-col overflow-hidden rounded-lg bg-bank hover:bg-bank-deep">
-								<!-- The picture takes whatever room the text leaves. Without one, the headline carries the card. -->
-								{#if a.image_url}
-									<img src={a.image_url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class={['min-h-0 w-full flex-1 object-cover', a.read && 'opacity-60']} onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />
-								{/if}
-								<span class={['h-1 shrink-0', a.read ? 'bg-bed/40' : 'bg-water']}></span>
-								<span class={['flex flex-col gap-2 p-4', !a.image_url && 'min-h-0 flex-1']}>
-									<span class={[a.image_url ? 'line-clamp-3 leading-snug' : 'line-clamp-4 text-xl leading-tight', a.read ? 'text-ink-soft' : 'font-semibold']}>
-										{#if !a.read}<span class="sr-only">Unread:</span>{/if}{a.title}
+							<div class="relative min-h-0">
+								{@render plan(a)}
+								<a
+									href={href(a.id)}
+									data-sveltekit-reset="false"
+									{@attach follow(a)}
+									style:translate={place(a)}
+									class={['flex h-full flex-col overflow-hidden rounded-lg bg-bank hover:bg-bank-deep', (a.id !== moved.id || !moved.by) && 'transition-[translate]']}
+								>
+									<!-- The picture takes whatever room the text leaves. Without one, the headline carries the card. -->
+									{#if a.image_url}
+										<img src={a.image_url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" class={['min-h-0 w-full flex-1 object-cover', a.read && 'opacity-60']} onerror={(e) => ((e.currentTarget as HTMLElement).hidden = true)} />
+									{/if}
+									<span class={['h-1 shrink-0', a.read ? 'bg-bed/40' : 'bg-water']}></span>
+									<span class={['flex flex-col gap-2 p-4', !a.image_url && 'min-h-0 flex-1']}>
+										<span class={[a.image_url ? 'line-clamp-3 leading-snug' : 'line-clamp-4 text-xl leading-tight', a.read ? 'text-ink-soft' : 'font-semibold']}>
+											{#if !a.read}<span class="sr-only">Unread:</span>{/if}{a.title}
+										</span>
+										{#if !a.image_url}<span class="line-clamp-6 text-sm leading-normal text-ink-soft">{a.excerpt}</span>{/if}
+										<span class="mt-auto">{@render meta(a)}</span>
 									</span>
-									{#if !a.image_url}<span class="line-clamp-6 text-sm leading-normal text-ink-soft">{a.excerpt}</span>{/if}
-									<span class="mt-auto">{@render meta(a)}</span>
-								</span>
-							</a>
+								</a>
+							</div>
 						{/each}
 					</div>
 				{/if}

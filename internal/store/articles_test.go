@@ -176,8 +176,7 @@ func TestMarkReadMaxID(t *testing.T) {
 		want         int64
 		unread       int
 	}{{folder: folder.ID, want: 1, unread: 2}, {feed: out.ID, want: 1, unread: 1}, {want: 0, unread: 1}} {
-		n, err := s.MarkRead(ctx, u.ID, c.feed, c.folder, seen)
-		check(t, err)
+		n, _ := markRead(t, s, u.ID, c.feed, c.folder, seen)
 		if got := count(t, s, "SELECT count(*) FROM articles WHERE is_read = 0"); n != c.want || got != c.unread {
 			t.Errorf("%+v: marked %d, %d unread", c, n, got)
 		}
@@ -257,7 +256,7 @@ func TestChangesConverge(t *testing.T) {
 						check(t, s.UpdateArticle(ctx, u.ID, id, &read, &starred))
 					}
 				case op == 6:
-					_, err := s.MarkRead(ctx, u.ID, feeds[rng.IntN(len(feeds))], 0, anyArticle())
+					_, _, err := s.MarkRead(ctx, u.ID, feeds[rng.IntN(len(feeds))], 0, anyArticle())
 					check(t, err)
 				case op == 7 && rng.IntN(4) == 0:
 					converge(step)
@@ -288,12 +287,64 @@ func TestMarkReadInBatches(t *testing.T) {
 	}
 	save(t, s, f.ID, items...)
 	save(t, s, mine.ID, item("1", "b", time.Now()))
+	var undo []int64
 	for _, want := range []int64{2 * markBatch, 0} {
-		if n := must(s.MarkRead(ctx, u.ID, 0, 0, math.MaxInt64)); n != want {
-			t.Errorf("marked %d, want %d", n, want)
+		n, changes := markRead(t, s, u.ID, 0, 0, math.MaxInt64)
+		if n != want || len(changes) != int(want)/markBatch {
+			t.Errorf("marked %d with changes %v, want %d", n, changes, want)
+		}
+		if n > 0 {
+			undo = changes
 		}
 	}
-	if left := count(t, s, "SELECT count(*) FROM articles WHERE is_read = 0"); left != 1 {
-		t.Errorf("%d unread in total, want only the other user's", left)
+	unread := func() int { return count(t, s, "SELECT count(*) FROM articles WHERE is_read = 0") }
+	if unread() != 1 {
+		t.Errorf("%d unread in total, want only the other user's", unread())
+	}
+	check(t, s.UndoMarkRead(ctx, u.ID, undo))
+	if unread() != 2*markBatch+1 {
+		t.Errorf("%d unread after undoing it", unread())
+	}
+}
+
+func TestUndoMarkRead(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u, other := newUser(t, s, "ann", true), newUser(t, s, "bob", false)
+	f := newFeed(t, s, u.ID, "https://a.example/", nil)
+	for _, title := range []string{"read before", "marked", "starred since", "read again since"} {
+		save(t, s, f.ID, item(title, title, time.Now()))
+	}
+	id := map[string]int64{}
+	for _, a := range allArticles(t, s, u.ID) {
+		id[a.Title] = a.ID
+	}
+	yes, no := true, false
+	set := func(title string, read, starred *bool) {
+		t.Helper()
+		check(t, s.UpdateArticle(ctx, u.ID, id[title], read, starred))
+	}
+	set("read before", &yes, nil)
+	n, changes := markRead(t, s, u.ID, 0, 0, math.MaxInt64)
+	if n != 3 || len(changes) != 1 {
+		t.Fatal(n, changes)
+	}
+	set("starred since", nil, &yes)
+	set("read again since", &no, nil)
+	set("read again since", &yes, nil)
+	before := must(s.Changes(ctx, u.ID, "", 100)).Cursor
+
+	check(t, s.UndoMarkRead(ctx, other.ID, changes))
+	if n := count(t, s, "SELECT count(*) FROM articles WHERE is_read = 0"); n != 0 {
+		t.Error("another user could undo it")
+	}
+	for range 2 { // the second time changes nothing
+		check(t, s.UndoMarkRead(ctx, u.ID, changes))
+		if n := count(t, s, "SELECT count(*) FROM articles WHERE is_read = 0 AND read_at = 0 AND title = 'marked'"); n != 1 || count(t, s, "SELECT count(*) FROM articles WHERE is_read = 1") != 3 {
+			t.Error("not exactly the marked article became unread")
+		}
+	}
+	if c := must(s.Changes(ctx, u.ID, before, 100)); len(c.Articles) != 1 || c.Articles[0].ID != id["marked"] || c.Articles[0].Read {
+		t.Errorf("syncing clients hear of %+v", c.Articles)
 	}
 }

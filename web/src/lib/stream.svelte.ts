@@ -128,12 +128,22 @@ class Stream {
 		const { feed_id, folder_id } = this.#filter;
 		try {
 			// Without any articles there is no highest id, and nothing to ask the server.
-			const marked = this.#maxID && (await api.markRead({ max_id: this.#maxID, feed_id, folder_id })).marked;
+			const { marked, changes } = this.#maxID ? await api.markRead({ max_id: this.#maxID, feed_id, folder_id }) : { marked: 0, changes: [] };
 			for (const a of this.articles) a.read = true;
-			toasts.show(marked ? `Marked ${plural(marked, 'article')} read` : 'There is nothing to mark as read.');
+			if (marked) toasts.show(`Marked ${plural(marked, 'article')} read`, () => this.#undoMarkRead(changes));
+			else toasts.show('There is nothing to mark as read.');
 			await library.load();
 		} catch (e) {
 			toasts.error(e);
+		}
+	}
+
+	async #undoMarkRead(changes: number[]) {
+		try {
+			await api.undoMarkRead(changes);
+			await Promise.all([this.reload(), library.load()]);
+		} catch (e) {
+			toasts.show((e as Error).message, () => this.#undoMarkRead(changes)); // to try again
 		}
 	}
 }

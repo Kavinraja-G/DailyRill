@@ -182,6 +182,46 @@ func TestImportFreshRSSSharedLinks(t *testing.T) {
 	if n := count(t, s, "SELECT count(*) FROM articles WHERE guid = 'https://a.example/alone'"); n != 2 {
 		t.Errorf("%d articles have their link as id where that is safe", n)
 	}
+
+	// The feed gives these the same ids, so they do not come back as new ones.
+	var one int64
+	for _, f := range must(s.Feeds(ctx, u.ID)) {
+		if f.URL == "https://a.example/" {
+			one = f.ID
+		}
+	}
+	var items []feed.Item
+	for _, title := range []string{"Friday", "Tuesday", "Monday"} {
+		items = append(items, feed.Item{GUID: feed.SharedLinkGUID("https://a.example/status?a&b", title), Title: title})
+	}
+	if n := save(t, s, one, items...); n != 0 {
+		t.Errorf("%d articles came back as new", n)
+	}
+}
+
+// Articles that share the title as well are all kept, also by the next fetch.
+func TestImportFreshRSSSameTitles(t *testing.T) {
+	t.Parallel()
+	s := open(t)
+	u := newUser(t, s, "ann", true)
+	sum := func(c string) string { return strings.Repeat(c, 40) }
+	path := makeDB(t, append(slices.Clone(freshTables),
+		`INSERT INTO feed (id, url, category, name) VALUES (1, 'https://a.example/', 1, 'A')`,
+		`INSERT INTO entry (id, id_feed, guid, title, content, link, date) VALUES
+			(1, 1, '`+sum("a")+`', 'All good &amp; well', 'first', 'https://a.example/', 1700000000),
+			(2, 1, '`+sum("b")+`', 'All good  & well', 'second', 'https://a.example/', 1700000001),
+			(3, 1, '`+sum("c")+`', 'https://a.example/', 'no title', 'https://a.example/', 1700000002),
+			(4, 1, '`+sum("d")+`', 'https://a.example/', 'no title', 'https://a.example/', 1700000003)`)...)
+	for _, want := range []int{4, 0} {
+		if got, err := importFile(t, s, u.ID, path); err != nil || int(got.Articles) != want {
+			t.Errorf("%+v %v, want %d articles", got, err, want)
+		}
+	}
+	save(t, s, must(s.Feeds(ctx, u.ID))[0].ID,
+		feed.Item{GUID: feed.SharedLinkGUID("https://a.example/", "All good & well"), URL: "https://a.example/", Title: "All good & well", HTML: "second"})
+	if n := count(t, s, "SELECT count(*) FROM article_contents WHERE html = 'first'"); n != 1 {
+		t.Error("the older article lost its text")
+	}
 }
 
 // Versions before 1.28 have fewer columns, and no labels before 1.12.

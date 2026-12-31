@@ -360,7 +360,7 @@ func TestImportRepairsAndSkips(t *testing.T) {
 	s := open(t)
 	u := newUser(t, s, "ann", true)
 	list := []opml.Outline{
-		{Children: []opml.Outline{{Title: "inside", FeedURL: "a.example/feed"}}},
+		{Children: []opml.Outline{{Title: "inside", FeedURL: "a.example/feed", SiteURL: "javascript:alert(1)"}}},
 		{FeedURL: "ftp://b.example/feed"}, {FeedURL: "javascript:alert(1)"}, {FeedURL: "https://a.example/feed"},
 	}
 	for i, want := range []int{1, 0} {
@@ -370,7 +370,7 @@ func TestImportRepairsAndSkips(t *testing.T) {
 		}
 	}
 	folders, feeds := must(s.Folders(ctx, u.ID)), must(s.Feeds(ctx, u.ID))
-	if len(folders) != 1 || folders[0].Name != "Untitled" || len(feeds) != 1 || feeds[0].URL != "https://a.example/feed" {
+	if len(folders) != 1 || folders[0].Name != "Untitled" || len(feeds) != 1 || feeds[0].URL != "https://a.example/feed" || feeds[0].SiteURL != "" {
 		t.Errorf("got %+v, %+v", folders, feeds)
 	}
 }

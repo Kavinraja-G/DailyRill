@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,7 +11,6 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
-	"golang.org/x/net/html/charset"
 )
 
 const (
@@ -55,7 +53,7 @@ func (f *Fetcher) Icon(ctx context.Context, site string) (*Icon, error) {
 			}
 			continue
 		}
-		if t := imageType(r.body); t != "" {
+		if t := imageType(r.body); t != "" && !r.cut {
 			return &Icon{t, r.body}, nil
 		}
 	}
@@ -85,55 +83,26 @@ func imageType(b []byte) string {
 
 // iconLinks returns the icons a page offers, best first for a size of about 20
 // pixels on a sharp screen.
-func iconLinks(r *response) []string {
-	var src io.Reader = bytes.NewReader(r.body)
-	if decoded, err := charset.NewReader(src, r.contentType); err == nil {
-		src = decoded
-	}
+func iconLinks(r *response) (out []string) {
 	type link struct {
 		href string
 		rank int
 	}
-	var links []link
-	base := r.final
-	z := html.NewTokenizer(src)
-	for {
-		tt := z.Next()
-		if tt == html.ErrorToken {
-			break
-		}
-		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
-			continue
-		}
-		t := z.Token()
-		if t.Data == "body" {
-			break
-		}
-		a := map[string]string{}
-		for _, at := range t.Attr {
-			a[at.Key] = strings.TrimSpace(at.Val)
-		}
-		if t.Data == "base" {
-			if b, err := url.Parse(a["href"]); err == nil && a["href"] != "" {
-				base = r.final.ResolveReference(b)
-			}
-		}
-		if t.Data != "link" || a["href"] == "" {
-			continue
-		}
+	var icons []link
+	_, links := pageLinks(r, true)
+	for _, a := range links {
 		rel := strings.Fields(strings.ToLower(a["rel"]))
 		switch {
 		case slices.Contains(rel, "icon"):
-			links = append(links, link{a["href"], iconRank(a["sizes"], a["type"], a["href"])})
+			icons = append(icons, link{a["href"], iconRank(a["sizes"], a["type"], a["href"])})
 		case slices.Contains(rel, "apple-touch-icon"), slices.Contains(rel, "apple-touch-icon-precomposed"):
-			links = append(links, link{a["href"], 3})
+			icons = append(icons, link{a["href"], 3})
 		}
 	}
-	slices.SortStableFunc(links, func(a, b link) int { return cmp.Compare(a.rank, b.rank) })
-	var out []string
-	for _, l := range links {
-		if href := resolve(base, l.href); href != "" && !slices.Contains(out, href) {
-			out = append(out, href)
+	slices.SortStableFunc(icons, func(a, b link) int { return cmp.Compare(a.rank, b.rank) })
+	for _, l := range icons {
+		if !slices.Contains(out, l.href) {
+			out = append(out, l.href)
 		}
 	}
 	return out

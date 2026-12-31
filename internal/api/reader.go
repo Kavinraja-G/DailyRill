@@ -386,11 +386,28 @@ func (s *server) markRead(w http.ResponseWriter, r *http.Request, u store.User) 
 	if in.MaxID < 1 {
 		return badRequest("max_id is required.")
 	}
-	n, err := s.Store.MarkRead(r.Context(), u.ID, in.FeedID, in.FolderID, in.MaxID)
+	n, changes, err := s.Store.MarkRead(r.Context(), u.ID, in.FeedID, in.FolderID, in.MaxID)
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, map[string]int64{"marked": n})
+	return writeJSON(w, http.StatusOK, map[string]any{"marked": n, "changes": changes})
+}
+
+func (s *server) undoMarkRead(w http.ResponseWriter, r *http.Request, u store.User) error {
+	var in struct {
+		Changes []int64 `json:"changes"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		return err
+	}
+	if len(in.Changes) == 0 || len(in.Changes) > 1000 {
+		return badRequest("changes must have 1 to 1000 numbers.")
+	}
+	if err := s.Store.UndoMarkRead(r.Context(), u.ID, in.Changes); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (s *server) changes(w http.ResponseWriter, r *http.Request, u store.User) error {

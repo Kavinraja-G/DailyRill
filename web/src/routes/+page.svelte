@@ -20,6 +20,7 @@
 	import { openLink } from '#lib/platform.ts';
 	import { prefs } from '#lib/session.svelte.ts';
 	import { MANY, stream } from '#lib/stream.svelte.ts';
+	import { FAR, swipe } from '#lib/swipe.ts';
 	import { plural } from '#lib/text.ts';
 	import { toasts } from '#lib/toast.svelte.ts';
 
@@ -53,6 +54,8 @@
 	let searching = $state(false);
 	let search = $state('');
 	let list = $state<ArticleList>();
+	/** How far a finger pulled the list down. */
+	let pulled = $state(0);
 
 	const filter = $derived(
 		JSON.stringify({
@@ -102,11 +105,21 @@
 	async function step(by: number) {
 		const i = stream.articles.findIndex((a) => a.id === openID);
 		const next = stream.articles[i < 0 ? 0 : i + by];
+		// The list does this itself, but on phones it is hidden behind the article.
+		if (i + by > stream.articles.length - 10) stream.loadMore();
 		if (!next) return;
 		await goto(link(next.id), { replace: !!openID, reset: false });
 		await tick();
 		list?.reveal(next.id);
 	}
+
+	// Back in the list, show where reading stopped. Its size is known two frames later.
+	let last: number | undefined;
+	$effect(() => {
+		const closed = openID ? undefined : last;
+		last = openID;
+		if (closed) requestAnimationFrame(() => requestAnimationFrame(() => list?.reveal(closed)));
+	});
 
 	async function refresh() {
 		try {
@@ -272,33 +285,40 @@
 				Show {stream.waiting < MANY ? plural(stream.waiting, 'new article') : `${MANY}+ new articles`}
 			</button>
 		{/if}
-		<div class="relative min-h-0 flex-1">
-			{#if stream.loaded && !stream.articles.length}
-				<div class="mx-auto max-w-md px-6 pt-[12vh]">
-					{#if query}
-						<p class="text-xl font-bold">Nothing matches “{query}”.</p>
-						<p class="mt-2 text-ink-soft">Try fewer words. Search covers titles, authors and full text.</p>
-					{:else if starred}
-						<p class="text-xl font-bold">Nothing starred yet.</p>
-						<p class="mt-2 text-ink-soft">Star an article to keep it here.</p>
-					{:else if library.loaded && !library.feeds.length}
-						<p class="text-2xl font-bold">Follow your first site</p>
-						<p class="mt-2 text-ink-soft">Paste the address of a blog, news site or YouTube channel. Moving from another reader or server? Import the file it exports.</p>
-						<div class="mt-6 flex flex-wrap gap-2">
-							<button class="btn btn-main" onclick={() => (dialog = 'add')}>Follow a site</button>
-							<ImportButton onstart={() => goto('/?settings=import-export')} />
-						</div>
-					{:else if unreadOnly}
-						<p class="text-xl font-bold">You've read everything here.</p>
-						<button class="btn mt-4" onclick={() => prefs.setUnreadOnly(false)}>Show read articles</button>
-					{:else}
-						<p class="text-xl font-bold">No articles yet.</p>
-						<p class="mt-2 text-ink-soft">They appear as soon as the feed publishes something.</p>
-					{/if}
-				</div>
-			{:else}
-				<ArticleList bind:this={list} {openID} view={openID ? 'list' : prefs.view} days={!query} showFeed={!feedID} href={link} />
+		<div class="relative min-h-0 flex-1 overflow-hidden" {@attach swipe('down', (by) => (pulled = by), refresh)}>
+			{#if pulled}
+				<span aria-hidden="true" class={['absolute inset-x-0 top-3 flex justify-center', pulled < FAR ? 'text-bed' : 'text-water']} style:rotate="{pulled * 2}deg">
+					<Icon name="refresh" size={24} />
+				</span>
 			{/if}
+			<div class={['h-full', !pulled && 'transition-[translate]']} style:translate="0 {Math.min(pulled / 2, 60)}px">
+				{#if stream.loaded && !stream.articles.length}
+					<div class="mx-auto max-w-md px-6 pt-[12vh]">
+						{#if query}
+							<p class="text-xl font-bold">Nothing matches “{query}”.</p>
+							<p class="mt-2 text-ink-soft">Try fewer words. Search covers titles, authors and full text.</p>
+						{:else if starred}
+							<p class="text-xl font-bold">Nothing starred yet.</p>
+							<p class="mt-2 text-ink-soft">Star an article to keep it here.</p>
+						{:else if library.loaded && !library.feeds.length}
+							<p class="text-2xl font-bold">Follow your first site</p>
+							<p class="mt-2 text-ink-soft">Paste the address of a blog, news site or YouTube channel. Moving from another reader or server? Import the file it exports.</p>
+							<div class="mt-6 flex flex-wrap gap-2">
+								<button class="btn btn-main" onclick={() => (dialog = 'add')}>Follow a site</button>
+								<ImportButton onstart={() => goto('/?settings=import-export')} />
+							</div>
+						{:else if unreadOnly}
+							<p class="text-xl font-bold">You've read everything here.</p>
+							<button class="btn mt-4" onclick={() => prefs.setUnreadOnly(false)}>Show read articles</button>
+						{:else}
+							<p class="text-xl font-bold">No articles yet.</p>
+							<p class="mt-2 text-ink-soft">They appear as soon as the feed publishes something.</p>
+						{/if}
+					</div>
+				{:else}
+					<ArticleList bind:this={list} {openID} view={openID ? 'list' : prefs.view} days={!query} showFeed={!feedID} href={link} />
+				{/if}
+			</div>
 		</div>
 	</main>
 

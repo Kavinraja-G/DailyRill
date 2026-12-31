@@ -158,6 +158,7 @@ func build(d Deps) (http.Handler, *server) {
 
 	user("GET /articles", s.listArticles)
 	user("POST /articles/mark-read", s.markRead)
+	user("POST /articles/mark-read/undo", s.undoMarkRead)
 	user("GET /articles/{id}", s.getArticle)
 	user("PATCH /articles/{id}", s.updateArticle)
 	user("GET /changes", s.changes)
