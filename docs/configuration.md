@@ -65,7 +65,7 @@ Later changes to these have no effect. Use the web app, or `dailyrill reset-pass
 
 ## Single sign-on (OIDC)
 
-Works with Authentik, Authelia, Keycloak, Google and other standard providers. Register this return address with the provider:
+Works with standard providers. Tested with Authelia 4.39, Authentik 2026.11, Keycloak and Pocket ID 2.19. Google should work too, but is not tested. Register this return address with the provider:
 
 ```
 https://reader.example.com/api/v1/auth/oidc/callback
@@ -73,7 +73,7 @@ https://reader.example.com/api/v1/auth/oidc/callback
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DAILYRILL_OIDC_ISSUER` | | The provider's issuer address. Turns OIDC on |
+| `DAILYRILL_OIDC_ISSUER` | | The provider's issuer address. Turns OIDC on. Without it, there is no login button |
 | `DAILYRILL_OIDC_CLIENT_ID` | | Required |
 | `DAILYRILL_OIDC_CLIENT_SECRET` | | Or `DAILYRILL_OIDC_CLIENT_SECRET_FILE` |
 | `DAILYRILL_OIDC_NAME` | `single sign-on` | Shown on the button: "Log in with …" |
@@ -84,7 +84,14 @@ https://reader.example.com/api/v1/auth/oidc/callback
 | `DAILYRILL_OIDC_SCOPES` | `openid profile email` | |
 | `DAILYRILL_PASSWORD_LOGIN` | `true` | Set to `false` to allow only OIDC |
 
-Providers often do not send groups by default. In Keycloak, add a mapper of the type "Group Membership" to the client, with the claim name `groups` and "Full group path" off.
+What the providers need:
+
+| Provider | Issuer | To get groups |
+|---|---|---|
+| Authelia | `https://auth.example.com` | Allow the scope `groups` for the client, and set `DAILYRILL_OIDC_SCOPES="openid profile email groups"` |
+| Authentik | `https://auth.example.com/application/o/dailyrill/`, with the slash at the end. `dailyrill` is the slug of the application | Nothing, they are part of `profile` |
+| Keycloak | `https://auth.example.com/realms/your-realm` | Add a mapper of the type "Group Membership" to the client, with the claim name `groups` and "Full group path" off |
+| Pocket ID | `https://id.example.com` | Set `DAILYRILL_OIDC_SCOPES="openid profile email groups"` |
 
 If both groups and domains are set, matching either one is enough. The limits apply to creating accounts. To stop someone who already has one, turn the account off under Settings.
 

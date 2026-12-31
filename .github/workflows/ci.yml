@@ -65,7 +65,7 @@ jobs:
         working-directory: web
       - run: npm test
         working-directory: web
-      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npx playwright install --with-deps --only-shell chromium webkit
         working-directory: web
       - run: make e2e
 

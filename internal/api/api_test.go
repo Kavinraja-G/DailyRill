@@ -84,7 +84,7 @@ func TestResponseShapes(t *testing.T) {
 	fields(t, "article", first(t, page["articles"]), article)
 	articleID := e.articles(token, "").Articles[0].ID
 	fields(t, "article detail", e.call(token, "GET", fmt.Sprintf("/articles/%d", articleID), "", 200), article+" content")
-	fields(t, "mark read", e.call(token, "POST", "/articles/mark-read", `{"max_id":99}`, 200), "marked")
+	fields(t, "mark read", e.call(token, "POST", "/articles/mark-read", `{"max_id":99}`, 200), "marked changes")
 	changes := fields(t, "changes", e.call(token, "GET", "/changes", "", 200), "articles removed_article_ids deleted_feed_ids cursor has_more")
 	fields(t, "changed article", first(t, changes["articles"]), article)
 
@@ -142,6 +142,7 @@ func TestErrors(t *testing.T) {
 		{"GET", "/articles?q=" + strings.Repeat("a", 201), ``, 400, "bad_request"},
 		{"GET", "/changes?limit=x", ``, 400, "bad_request"},
 		{"POST", "/articles/mark-read", `{}`, 400, "bad_request"},
+		{"POST", "/articles/mark-read/undo", `{"changes":[]}`, 400, "bad_request"},
 		{"POST", "/users", `{"username":"ROOT","password":"long enough password"}`, 409, "already_exists"},
 		{"POST", "/users", `{"username":"x","password":"short"}`, 400, "bad_request"},
 		{"POST", "/users", `{"username":"somebody","password":"somebody-2026"}`, 400, "bad_request"},
@@ -193,6 +194,10 @@ func TestMarkReadUpToListMaxID(t *testing.T) {
 	unread := e.articles(token, "?unread=true").Articles
 	if !strings.Contains(body, `"marked":2`) || len(unread) != 1 || unread[0].Title != "later" {
 		t.Errorf("%s, unread %+v", body, unread)
+	}
+	e.call(token, "POST", "/articles/mark-read/undo", strings.Replace(body, `,"marked":2`, "", 1), 204)
+	if n := len(e.articles(token, "?unread=true").Articles); n != 3 {
+		t.Errorf("%d unread after undoing it", n)
 	}
 }
 

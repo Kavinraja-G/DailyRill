@@ -225,12 +225,7 @@ func (it *Item) Clean() (ok bool) {
 		}
 		it.GUID = madeUpGUID(it.URL, it.Title, it.Text)
 	}
-	if it.Title == "" {
-		it.Title = truncate(it.Text, 80)
-	}
-	if it.Title == "" {
-		it.Title = truncate(it.URL, maxTitleRunes)
-	}
+	it.Title = titleOr(it.Title, it.Text, it.URL)
 	return true
 }
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Kavinraja-G/DailyRill/internal/feed"
 	"github.com/Kavinraja-G/DailyRill/internal/userdata"
 )
 
@@ -29,6 +30,7 @@ type freshRSS struct {
 	feeds    string // queries
 	articles string
 	shared   map[sharedLink]bool
+	used     map[articleKey]bool // ids made for articles that share a link
 	scraped  []string
 	muted    []string
 	labels   int
@@ -224,6 +226,7 @@ func (f *freshRSS) Articles(progress func(percent int)) iter.Seq2[userdata.Artic
 		}
 		defer rows.Close()
 		percent := 0
+		f.used = map[articleKey]bool{}
 		for n := int64(1); rows.Next(); n++ {
 			a, err := f.article(rows)
 			if err != nil {
@@ -265,7 +268,18 @@ func (f *freshRSS) article(sc scanner) (a userdata.Article, err error) {
 	if a.Title == a.URL {
 		a.Title = "" // it had none
 	}
-	a.GUID = originalGUID(html.UnescapeString(a.GUID), a.URL, shared)
+	given := html.UnescapeString(a.GUID)
+	a.GUID = originalGUID(given, a.URL)
+	if a.GUID == "" && a.URL != "" && shared {
+		a.GUID = given
+		it := feed.Item{URL: a.URL, Title: a.Title, HTML: a.HTML}
+		// With the same title too, only one of them can have the id that the feed gets here.
+		if it.Clean() && it.URL != "" {
+			if key := (articleKey{feedID, feed.SharedLinkGUID(it.URL, it.Title)}); !f.used[key] {
+				f.used[key], a.GUID = true, key.guid
+			}
+		}
+	}
 	var authors []string
 	for _, name := range strings.Split(html.UnescapeString(a.Author), ";") {
 		if name = strings.TrimSpace(name); name != "" {
@@ -291,9 +305,8 @@ func (f *freshRSS) article(sc scanner) (a userdata.Article, err error) {
 // originalGUID undoes what FreshRSS does to the ids of articles, as far as the
 // link tells. With another id, the article would come back as a new one with the
 // next fetch. An empty id lets feed.Item.Clean choose the one that a feed without
-// ids gets here. That is the link, so it cannot be done if several articles in
-// the feed share it.
-func originalGUID(guid, link string, shared bool) string {
+// ids gets here.
+func originalGUID(guid, link string) string {
 	ascii := func(s string) string {
 		return strings.Map(func(r rune) rune {
 			if r > unicode.MaxASCII {
@@ -303,7 +316,7 @@ func originalGUID(guid, link string, shared bool) string {
 		}, s)
 	}
 	switch decoded, _ := url.PathUnescape(link); {
-	case !shared && len(guid) == 40 && strings.Trim(guid, "0123456789abcdef") == "" && !strings.Contains(link, guid):
+	case len(guid) == 40 && strings.Trim(guid, "0123456789abcdef") == "" && !strings.Contains(link, guid):
 		return "" // a checksum, made up because the feed has no ids
 	case len(guid) >= 767 && strings.HasPrefix(link, guid):
 		return link // cut off

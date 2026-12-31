@@ -24,7 +24,7 @@
 	</button>
 	{#if open}
 		<!-- data-panel tells the page's shortcuts that Escape closes this first. -->
-		<div data-panel class="fixed inset-x-3 top-16 z-20 rounded-xl border border-bed bg-chalk p-4 sm:absolute sm:inset-x-auto sm:top-12 sm:right-0 sm:w-88">
+		<div data-panel class="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4rem)] z-20 rounded-xl border border-bed bg-chalk p-4 sm:absolute sm:inset-x-auto sm:bottom-auto sm:top-12 sm:right-0 sm:w-88">
 			<TextControls />
 		</div>
 	{/if}

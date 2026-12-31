@@ -2,8 +2,10 @@ package feed
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"html"
 	"net/url"
 	"strings"
@@ -30,6 +32,76 @@ type Item struct {
 	HTML                     string    // sanitised
 	Text                     string    // plain text, whitespace collapsed
 	ImageURL                 string
+}
+
+// parseStart reads the complete articles at the start of a feed that is too large
+// to be read whole. That is enough, as nearly all feeds list the newest ones first.
+func parseStart(data []byte, contentType string, feedURL *url.URL) (*Parsed, error) {
+	// Up to a ">", because half a letter at the end would hide the encoding.
+	data = closeFeed(toUTF8(data[:bytes.LastIndexByte(data, '>')+1], contentType))
+	if data == nil {
+		return nil, ErrTooLarge
+	}
+	p, err := parse(data, "", feedURL)
+	if err != nil || oldestFirst(p.Items) { // new articles would be in the missing part
+		return nil, ErrTooLarge
+	}
+	return p, nil
+}
+
+// closeFeed ends an incomplete RSS or Atom feed after its last complete article.
+// It returns nil if there is none.
+func closeFeed(data []byte) []byte {
+	d := xml.NewDecoder(bytes.NewReader(data))
+	d.Strict = false
+	var open []string // elements, outermost first
+	var end int64
+	var closing string
+	for {
+		t, err := d.RawToken()
+		if err != nil {
+			break
+		}
+		switch t := t.(type) {
+		case xml.StartElement:
+			name := t.Name.Local
+			if t.Name.Space != "" {
+				name = t.Name.Space + ":" + name
+			}
+			open = append(open, name)
+		case xml.EndElement:
+			if len(open) == 0 {
+				return nil
+			}
+			open = open[:len(open)-1]
+			if len(open) > 2 || (t.Name.Local != "item" && t.Name.Local != "entry") {
+				continue
+			}
+			end, closing = d.InputOffset(), ""
+			for _, name := range open {
+				closing = "</" + name + ">" + closing
+			}
+		}
+	}
+	if end == 0 {
+		return nil
+	}
+	return append(data[:end], closing...)
+}
+
+func oldestFirst(items []Item) bool {
+	var last time.Time
+	n := 0
+	for _, it := range items {
+		if it.Published.IsZero() {
+			continue
+		}
+		if !last.IsZero() {
+			n += it.Published.Compare(last)
+		}
+		last = it.Published
+	}
+	return n > 0
 }
 
 func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err error) {
@@ -64,6 +136,16 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 	siteBase := &base
 	if u, err := url.Parse(site); err == nil && site != "" {
 		siteBase = u
+	}
+
+	cleanGUID := func(it *gofeed.Item) string {
+		return strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(it.GUID, "\uFFFD"), "\x00", ""))
+	}
+	withoutID := map[string]int{} // by link
+	for _, it := range src.Items {
+		if it != nil && cleanGUID(it) == "" {
+			withoutID[resolve(siteBase, it.Link)]++
+		}
 	}
 
 	seen := map[string]bool{}
@@ -115,8 +197,12 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 		}
 
 		title := truncate(plain(it.Title), maxTitleRunes)
-		item.GUID = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(it.GUID, "\uFFFD"), "\x00", ""))
-		if item.GUID == "" {
+		item.Title = titleOr(title, item.Text, item.URL)
+		switch item.GUID = cleanGUID(it); {
+		case item.GUID != "":
+		case item.URL != "" && withoutID[item.URL] > 1:
+			item.GUID = SharedLinkGUID(item.URL, item.Title)
+		default:
 			item.GUID = madeUpGUID(item.URL, title, item.Text)
 		}
 		if seen[item.GUID] {
@@ -124,13 +210,6 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 		}
 		seen[item.GUID] = true
 
-		if title == "" {
-			title = truncate(item.Text, 80)
-		}
-		if title == "" {
-			title = truncate(item.URL, maxTitleRunes)
-		}
-		item.Title = title
 		for _, a := range it.Authors {
 			if a != nil {
 				if item.Author = truncate(plain(a.Name), maxTitleRunes); item.Author != "" {
@@ -153,8 +232,21 @@ func madeUpGUID(address, title, text string) string {
 	if address != "" {
 		return address
 	}
-	sum := sha256.Sum256([]byte(title + "\x00" + text))
+	return checksum(title, text)
+}
+
+// SharedLinkGUID is for articles that come without an id and have the same link
+// as others in their feed, such as the messages on a status page.
+func SharedLinkGUID(address, title string) string { return checksum(address, title) }
+
+func checksum(a, b string) string {
+	sum := sha256.Sum256([]byte(a + "\x00" + b))
 	return hex.EncodeToString(sum[:])
+}
+
+// titleOr returns something to show for articles without a title.
+func titleOr(title, text, address string) string {
+	return cmp.Or(title, truncate(text, 80), truncate(address, maxTitleRunes))
 }
 
 // resolve returns ref as an absolute http(s) URL, or "".

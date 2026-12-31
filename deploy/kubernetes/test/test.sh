@@ -55,7 +55,9 @@ print("%06d" % ((struct.unpack(">I", mac[at:at + 4])[0] & 0x7FFFFFFF) % 1000000)
 # two_factor: each step of the login goes to another copy
 two_factor() {
 	local a b secret
-	read -r a b < <(k get pods -l app.kubernetes.io/name=dailyrill --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP} {.items[1].status.podIP}{"\n"}')
+	# Copies that are shutting down still count as running.
+	read -r a b < <(k get pods -l app.kubernetes.io/name=dailyrill --field-selector=status.phase=Running \
+		-o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.status.podIP}} {{end}}{{end}}{{"\n"}}')
 	[ -n "$b" ] || return 1
 	on "$a" POST /session "$account" | grep -q '"username":"root"' || return 1
 	secret=$(on "$a" POST /me/app | sed -n 's/.*"secret":"\([A-Z2-7]*\)".*/\1/p')

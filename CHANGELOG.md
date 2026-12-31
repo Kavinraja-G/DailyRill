@@ -7,6 +7,29 @@ What changes for people who use or run DailyRill, newest version first. Version 
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-31
+
+Good on a phone. There is nothing to do before you update.
+
+### New
+
+- Swipe on a phone. In the list, right marks an article read or unread, left stars it, and pulling down checks for new articles. In an article, left and right go to the next and the previous one
+- On phones, the buttons of an open article are at the bottom, within reach of a thumb. The next article also works beyond the first 60, and closing an article shows its place in the list
+- "Mark all read" can be undone
+- Single sign-on is now tested with Pocket ID, Authentik and Authelia. [Configuration](https://github.com/Kavinraja-G/DailyRill/blob/main/docs/configuration.md#single-sign-on-oidc) says what each of them needs
+- [How to put DailyRill on your home screen](https://github.com/Kavinraja-G/DailyRill/blob/main/docs/phone.md)
+
+### Fixed
+
+- Feeds larger than 10 MB, such as podcasts with a long history, now load with their newest articles
+- Feeds without ids whose articles share one link showed only one of them. In such a feed, articles you know may appear once more as new
+- If `DAILYRILL_OIDC_ISSUER` is missing, the log now says why there is no login button
+- On Kubernetes, the first start after an update may take up to 10 minutes, so that a large database is not interrupted while it is copied
+
+### Changed
+
+- The licence is now the GNU AGPL, version 3. Version 0.1.0 stays under the Apache License 2.0
+
 ## 0.1.0 - 2026-12-25
 
 The first release.

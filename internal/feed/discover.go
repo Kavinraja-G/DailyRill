@@ -2,6 +2,7 @@ package feed
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"net/url"
@@ -32,6 +33,9 @@ func (f *Fetcher) Discover(ctx context.Context, address string) ([]Candidate, er
 			return []Candidate{{r.movedTo, p.Title}}, nil
 		}
 		return []Candidate{{u.String(), p.Title}}, nil
+	}
+	if r.cut {
+		return nil, ErrTooLarge
 	}
 	if found := alternates(r); len(found) > 0 {
 		return found, nil
@@ -71,7 +75,32 @@ func (f *Fetcher) Discover(ctx context.Context, address string) ([]Candidate, er
 }
 
 // alternates reads the <link rel="alternate"> feed links of an HTML page.
-func alternates(r *response) []Candidate {
+func alternates(r *response) (out []Candidate) {
+	title, links := pageLinks(r, false)
+	for _, a := range links {
+		if !slices.Contains(strings.Fields(strings.ToLower(a["rel"])), "alternate") {
+			continue
+		}
+		switch strings.ToLower(a["type"]) {
+		case "application/rss+xml", "application/atom+xml", "application/feed+json":
+		case "application/json":
+			// WordPress advertises its REST API this way.
+			if strings.Contains(a["href"], "wp-json") {
+				continue
+			}
+		default:
+			continue
+		}
+		if !slices.ContainsFunc(out, func(o Candidate) bool { return o.URL == a["href"] }) {
+			out = append(out, Candidate{a["href"], cmp.Or(a["title"], title)})
+		}
+	}
+	return out
+}
+
+// pageLinks returns the title of an HTML page and the attributes of its <link>
+// elements, with "href" as an absolute address.
+func pageLinks(r *response, headOnly bool) (title string, links []map[string]string) {
 	var src io.Reader = bytes.NewReader(r.body)
 	if decoded, err := charset.NewReader(src, r.contentType); err == nil {
 		src = decoded
@@ -79,8 +108,6 @@ func alternates(r *response) []Candidate {
 	z := html.NewTokenizer(src)
 	base := r.final
 	baseSeen := false
-	pageTitle := ""
-	var links []Candidate // URL still unresolved, as <base> applies to the whole page
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {
@@ -90,46 +117,29 @@ func alternates(r *response) []Candidate {
 			continue
 		}
 		t := z.Token()
+		if headOnly && t.Data == "body" {
+			break
+		}
 		a := map[string]string{}
 		for _, at := range t.Attr {
 			a[at.Key] = strings.TrimSpace(at.Val)
 		}
 		switch t.Data {
 		case "title":
-			if pageTitle == "" && z.Next() == html.TextToken {
-				pageTitle = strings.Join(strings.Fields(string(z.Text())), " ")
+			if title == "" && z.Next() == html.TextToken {
+				title = strings.Join(strings.Fields(string(z.Text())), " ")
 			}
 		case "base":
 			if b, err := url.Parse(a["href"]); err == nil && !baseSeen && a["href"] != "" {
 				base, baseSeen = r.final.ResolveReference(b), true
 			}
 		case "link":
-			if !slices.Contains(strings.Fields(strings.ToLower(a["rel"])), "alternate") || a["href"] == "" {
-				continue
-			}
-			switch strings.ToLower(a["type"]) {
-			case "application/rss+xml", "application/atom+xml", "application/feed+json":
-			case "application/json":
-				// WordPress advertises its REST API this way.
-				if strings.Contains(a["href"], "wp-json") {
-					continue
-				}
-			default:
-				continue
-			}
-			links = append(links, Candidate{a["href"], a["title"]})
+			links = append(links, a)
 		}
 	}
-	var out []Candidate
-	for _, c := range links {
-		c.URL = resolve(base, c.URL)
-		if c.URL == "" || slices.ContainsFunc(out, func(o Candidate) bool { return o.URL == c.URL }) {
-			continue
-		}
-		if c.Title == "" {
-			c.Title = pageTitle
-		}
-		out = append(out, c)
-	}
-	return out
+	// Only now, as <base> applies to the whole page.
+	return title, slices.DeleteFunc(links, func(a map[string]string) bool {
+		a["href"] = resolve(base, a["href"])
+		return a["href"] == ""
+	})
 }

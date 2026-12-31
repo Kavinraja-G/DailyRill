@@ -12,7 +12,7 @@ A fast, self-hosted feed reader. One small program, one data folder, and your ow
 <table>
 <tr>
 <td><b>Reading</b></td>
-<td>List and grid views, dark and light themes, your own accent color, and article text the way you like it. Full-text search, stars and keyboard shortcuts. Can be installed on your phone like an app.</td>
+<td>List and grid views, dark and light themes, your own accent color, and article text the way you like it. Full-text search, stars and keyboard shortcuts. <a href="docs/phone.md">On your phone</a>, install it like an app and swipe through your articles.</td>
 </tr>
 <tr>
 <td><b>Feeds</b></td>
@@ -81,6 +81,7 @@ To use it from other devices, put a proxy with HTTPS in front and set [`DAILYRIL
 
 | For | Read |
 |---|---|
+| Reading | [On your phone](docs/phone.md) |
 | Running a server | [Configuration](docs/configuration.md), [Backups and upgrades](docs/operations.md), [Changelog](CHANGELOG.md), [Kubernetes](docs/kubernetes.md) |
 | Working on the code | [Development](DEVELOPMENT.md), [Architecture](docs/architecture.md), [Data model](docs/data-model.md), [Performance](docs/performance.md) |
 | Understanding choices | [Design decisions](docs/decisions.md), [Security](docs/security.md), [Visual design](docs/visual-design.md) |

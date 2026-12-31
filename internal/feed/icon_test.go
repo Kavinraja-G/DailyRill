@@ -37,6 +37,7 @@ func TestIcon(t *testing.T) {
 		"web page, not icon":  {map[string]string{"/": page(""), "/favicon.ico": page("<svg></svg>")}, "", ""},
 		"mask icon only":      {map[string]string{"/": page(`<link rel="mask-icon" href="/m.svg">`), "/m.svg": svg}, "", ""},
 		"too large":           {map[string]string{"/favicon.ico": ico + strings.Repeat("x", maxIconBytes)}, "", ""},
+		"first base counts":   {map[string]string{"/": page(`<base href="/deep/"><base href="/other/"><link rel="icon" href="i.png">`), "/deep/i.png": png}, png, "image/png"},
 		"links in body":       {map[string]string{"/": page(""), "/late.png": png}, "", ""},
 		"data and script url": {map[string]string{"/": page(`<link rel="icon" href="data:image/png;base64,AA=="><link rel="icon" href="javascript:1">`)}, "", ""},
 	} {

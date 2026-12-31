@@ -38,8 +38,8 @@ func TestRemoveOldArticles(t *testing.T) {
 	for _, a := range allArticles(t, s, ann.ID) {
 		id[a.Title] = a.ID
 	}
-	must(s.MarkRead(ctx, ann.ID, 0, 0, 1<<40))
-	must(s.MarkRead(ctx, bob.ID, 0, 0, 1<<40))
+	markRead(t, s, ann.ID, 0, 0, 1<<40)
+	markRead(t, s, bob.ID, 0, 0, 1<<40)
 	check(t, s.UpdateArticle(ctx, ann.ID, id["unread"], &no, nil))
 	check(t, s.UpdateArticle(ctx, ann.ID, id["starred"], nil, &yes))
 	check(t, s.UpdateArticle(ctx, ann.ID, id["unstarred"], nil, &yes))
@@ -135,7 +135,7 @@ func TestRemovedWhileSaving(t *testing.T) {
 		}
 	}()
 	for {
-		must(s.MarkRead(ctx, u.ID, 0, 0, 1<<40))
+		markRead(t, s, u.ID, 0, 0, 1<<40)
 		must(s.RemoveOldArticles(ctx, time.Now().AddDate(0, 2, 0)))
 		select {
 		case <-done:
@@ -189,7 +189,7 @@ func TestSizeSettles(t *testing.T) {
 			}
 			listed = listed[:min(len(listed), 30)]
 			ever += save(t, s, f.ID, append(slices.Clone(listed), pinned)...)
-			must(s.MarkRead(ctx, u.ID, 0, 0, 1<<40))
+			markRead(t, s, u.ID, 0, 0, 1<<40)
 			must(s.RemoveOldArticles(ctx, time.Now()))
 			if day == 183 {
 				halfway = pages()

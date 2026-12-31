@@ -225,24 +225,25 @@ const markBatch = 5000
 
 // MarkRead marks unread articles up to maxID read, in one feed, one folder tree
 // or everywhere. If it is interrupted, what it has marked so far stays marked.
-func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID int64) (total int64, err error) {
+// UndoMarkRead takes the changes it returns.
+func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID int64) (total int64, changes []int64, err error) {
+	changes = []int64{}
 	// The user's index covers everything; a few feeds are found faster through
 	// theirs, and "+" keeps SQLite from choosing the former for the latter.
 	scope, args := "user_id = ?", []any{userID}
 	if feedID != 0 || folderID != 0 {
 		feeds, err := s.scopeFeeds(ctx, userID, feedID, folderID)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		scope, args = "+user_id = ? AND feed_id IN ("+s.r.idList()+")", []any{userID, feeds}
 	}
 	query := "UPDATE articles SET is_read = 1, read_at = ?, change_seq = ? WHERE id IN (SELECT id FROM articles WHERE " + scope +
 		" AND is_read = 0 AND id <= ? LIMIT ?)"
 	for {
-		var n int64
-		err := s.write(ctx, func(tx *txn) error {
-			seq, err := nextSeq(ctx, tx)
-			if err != nil {
+		var n, seq int64
+		err := s.write(ctx, func(tx *txn) (err error) {
+			if seq, err = nextSeq(ctx, tx); err != nil {
 				return err
 			}
 			res, err := tx.ExecContext(ctx, query, append(append([]any{time.Now().Unix(), seq}, args...), maxID, markBatch)...)
@@ -253,12 +254,33 @@ func (s *Store) MarkRead(ctx context.Context, userID, feedID, folderID, maxID in
 			return err
 		})
 		if err != nil {
-			return total, err
+			return total, changes, err
+		}
+		if n > 0 {
+			changes = append(changes, seq)
 		}
 		if total += n; n < markBatch {
-			return total, nil
+			return total, changes, nil
 		}
 	}
+}
+
+// UndoMarkRead makes the articles unread again that were marked with these
+// changes, except those that changed once more since.
+func (s *Store) UndoMarkRead(ctx context.Context, userID int64, changes []int64) error {
+	for _, change := range changes {
+		if err := s.write(ctx, func(tx *txn) error {
+			seq, err := nextSeq(ctx, tx)
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, "UPDATE articles SET is_read = 0, read_at = 0, change_seq = ? WHERE user_id = ? AND change_seq = ? AND is_read = 1", seq, userID, change)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type Changes struct {

@@ -117,7 +117,7 @@ func reader(t testing.TB, s *Store) (User, []feed.Item) {
 			check(t, s.UpdateArticle(ctx, u.ID, art.ID, nil, &yes))
 		}
 	}
-	must(s.MarkRead(ctx, u.ID, a.ID, 0, list[600].ID))
+	markRead(t, s, u.ID, a.ID, 0, list[600].ID)
 	if n := must(s.RemoveOldArticles(ctx, now)); n != 1 {
 		t.Fatalf("%d removed", n)
 	}
@@ -285,7 +285,7 @@ func TestUserDataBringsBackRemoved(t *testing.T) {
 	u := newUser(t, s, "ann", true)
 	f := newFeed(t, s, u.ID, "https://a.example/", nil)
 	save(t, s, f.ID, item("1", "one", time.Now()), item("2", "two", time.Now()))
-	must(s.MarkRead(ctx, u.ID, 0, 0, 1<<40))
+	markRead(t, s, u.ID, 0, 0, 1<<40)
 	file := download(t, s, u.ID)
 	before := allArticles(t, s, u.ID)
 	cursor := must(s.Changes(ctx, u.ID, "", 100)).Cursor

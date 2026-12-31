@@ -259,7 +259,7 @@ func (s *Store) ImportOutlines(ctx context.Context, userID int64, outlines []opm
 						skipped++
 						continue
 					}
-					if _, err := insertFeed(ctx, tx, userID, address, o.SiteURL, o.Title, parent, 0); err != nil {
+					if _, err := insertFeed(ctx, tx, userID, address, feed.CleanLink(o.SiteURL), o.Title, parent, 0); err != nil {
 						return err
 					}
 					added++

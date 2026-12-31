@@ -39,7 +39,7 @@ Open <http://localhost:8080> and create an account. The data is in a temporary f
 | `make test-postgres` | The database and API tests again, on Postgres. Needs Docker |
 | `make test-kubernetes` | The manifests on a throwaway cluster. Needs Docker, kubectl and [kind](https://kind.sigs.k8s.io) |
 | `make check` | Formatting, `go vet`, and web type checks |
-| `make e2e` | Browser tests against the built program. Once: `cd web && npx playwright install chromium` |
+| `make e2e` | Browser tests against the built program. Once: `cd web && npx playwright install chromium webkit` |
 | `make bench` | Performance against the targets; see [bench/README.md](bench/README.md) |
 | `make help` | Everything else |
 
@@ -64,7 +64,7 @@ If the route takes the id of something, add it to the isolation test in `interna
 
 The tables are in `internal/store/migrations`, once for SQLite and once for Postgres. Change both.
 
-Until version 0.1.0 is out, edit `0001_init.sql` and start with a fresh data folder. After that, each change gets a file of its own, because other people have databases by then; see [Changing the schema](docs/data-model.md#changing-the-schema).
+Never change a file that is part of a release, such as `0001_init.sql`, because other people have databases made with it. Each change gets a file of its own; see [Changing the schema](docs/data-model.md#changing-the-schema).
 
 ## Tests
 
@@ -78,6 +78,7 @@ Until version 0.1.0 is out, edit `0001_init.sql` and start with a fresh data fol
 | Two-factor login | `internal/api/security_test.go`, `web/e2e/security.test.ts` | Has a passkey device made of software that can also cheat. The browser tests use the one built into Chromium. `web/e2e/oidc.test.ts` has a small login provider |
 | OIDC | `internal/auth`, `internal/api` | Uses a small provider inside the test |
 | Whole app | `web/e2e` | Each test starts its own server and its own site to follow |
+| Phones | `web/e2e/phone.test.ts` | In Chromium with real touches, and in Safari's engine with made-up ones. Only a real iPhone shows how swipes and its own gestures get along |
 
 Tests that use a database run on SQLite, or on Postgres if `DAILYRILL_TEST_POSTGRES` is set. If you change a query, run both. Write `?` for values and stay within what both databases understand; `internal/store/db.go` explains the rest.
 

@@ -50,7 +50,7 @@ Keep your changes in a small overlay of your own, so that updating is easy. This
 # kustomization.yaml
 namespace: dailyrill
 resources:
-  - https://github.com/Kavinraja-G/DailyRill//deploy/kubernetes/postgres?ref=v0.1.0
+  - https://github.com/Kavinraja-G/DailyRill//deploy/kubernetes/postgres?ref=v0.2.0
 patches:
   - target: { kind: Deployment, name: dailyrill }
     patch: |
