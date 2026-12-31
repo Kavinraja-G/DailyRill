@@ -3,7 +3,7 @@ import type { Browser, Page } from '@playwright/test';
 import { anHourLater, ownAddress } from './security';
 import { expect, PASSWORD, setUp, test as base, USER } from './server';
 
-const test = base.extend({ env: async ({}, use) => use(await ownAddress()) });
+const test = base.extend({ env: async ({}, use) => use(ownAddress()) });
 
 /** What an authenticator app shows, now or some half minutes later. */
 function appCode(key: string, later = 0) {
