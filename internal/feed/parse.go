@@ -141,11 +141,17 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 	cleanGUID := func(it *gofeed.Item) string {
 		return strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(it.GUID, "\uFFFD"), "\x00", ""))
 	}
-	withoutID := map[string]int{} // by link
+	// Links of different articles without an id. The same one listed twice does not count.
+	titles, shared := map[string]string{}, map[string]bool{}
 	for _, it := range src.Items {
-		if it != nil && cleanGUID(it) == "" {
-			withoutID[resolve(siteBase, it.Link)]++
+		if it == nil || cleanGUID(it) != "" {
+			continue
 		}
+		link, title := resolve(siteBase, it.Link), cmp.Or(plain(it.Title), it.Content, it.Description)
+		if other, ok := titles[link]; ok && other != title {
+			shared[link] = true
+		}
+		titles[link] = title
 	}
 
 	seen := map[string]bool{}
@@ -200,7 +206,7 @@ func parse(data []byte, contentType string, feedURL *url.URL) (out *Parsed, err 
 		item.Title = titleOr(title, item.Text, item.URL)
 		switch item.GUID = cleanGUID(it); {
 		case item.GUID != "":
-		case item.URL != "" && withoutID[item.URL] > 1:
+		case item.URL != "" && shared[item.URL]:
 			item.GUID = SharedLinkGUID(item.URL, item.Title)
 		default:
 			item.GUID = madeUpGUID(item.URL, title, item.Text)

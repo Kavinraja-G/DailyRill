@@ -143,7 +143,7 @@ class Stream {
 			await api.undoMarkRead(changes);
 			await Promise.all([this.reload(), library.load()]);
 		} catch (e) {
-			toasts.error(e);
+			toasts.show((e as Error).message, () => this.#undoMarkRead(changes)); // to try again
 		}
 	}
 }

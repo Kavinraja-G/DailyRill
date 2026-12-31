@@ -350,6 +350,13 @@ func TestSharedLinks(t *testing.T) {
 	if again := read(monday + alone + tuesday); !slices.Equal(again, []string{want[1], want[2], want[0]}) {
 		t.Errorf("in another order: %q", again)
 	}
+	if twice := read(alone + alone); !slices.Equal(twice, []string{"https://e.com/alone"}) {
+		t.Errorf("one article listed twice: %q", twice)
+	}
+	untitled := read(`<item><description>a</description><link>https://e.com/x</link></item><item><description>b</description><link>https://e.com/x</link></item>`)
+	if len(untitled) != 2 {
+		t.Errorf("without titles: %q", untitled)
+	}
 }
 
 // The start of a feed is enough if it lists the newest articles first.

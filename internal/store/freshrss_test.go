@@ -199,7 +199,7 @@ func TestImportFreshRSSSharedLinks(t *testing.T) {
 	}
 }
 
-// Articles that share the title as well are all kept.
+// Articles that share the title as well are all kept, also by the next fetch.
 func TestImportFreshRSSSameTitles(t *testing.T) {
 	t.Parallel()
 	s := open(t)
@@ -208,11 +208,19 @@ func TestImportFreshRSSSameTitles(t *testing.T) {
 	path := makeDB(t, append(slices.Clone(freshTables),
 		`INSERT INTO feed (id, url, category, name) VALUES (1, 'https://a.example/', 1, 'A')`,
 		`INSERT INTO entry (id, id_feed, guid, title, content, link, date) VALUES
-			(1, 1, '`+sum("a")+`', 'All good', 'a', 'https://a.example/', 1700000000), (2, 1, '`+sum("b")+`', 'All good', 'b', 'https://a.example/', 1700000001)`)...)
-	for _, want := range []int{2, 0} {
+			(1, 1, '`+sum("a")+`', 'All good &amp; well', 'first', 'https://a.example/', 1700000000),
+			(2, 1, '`+sum("b")+`', 'All good  & well', 'second', 'https://a.example/', 1700000001),
+			(3, 1, '`+sum("c")+`', 'https://a.example/', 'no title', 'https://a.example/', 1700000002),
+			(4, 1, '`+sum("d")+`', 'https://a.example/', 'no title', 'https://a.example/', 1700000003)`)...)
+	for _, want := range []int{4, 0} {
 		if got, err := importFile(t, s, u.ID, path); err != nil || int(got.Articles) != want {
 			t.Errorf("%+v %v, want %d articles", got, err, want)
 		}
+	}
+	save(t, s, must(s.Feeds(ctx, u.ID))[0].ID,
+		feed.Item{GUID: feed.SharedLinkGUID("https://a.example/", "All good & well"), URL: "https://a.example/", Title: "All good & well", HTML: "second"})
+	if n := count(t, s, "SELECT count(*) FROM article_contents WHERE html = 'first'"); n != 1 {
+		t.Error("the older article lost its text")
 	}
 }
 

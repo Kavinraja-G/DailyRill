@@ -117,7 +117,7 @@ test('pulling the list down checks for new articles', async ({ page, site, data 
 	await expect(list.getByRole('link', { name: /Flood warning/ })).toBeVisible();
 });
 
-test('mark all read can be undone', async ({ page, site }) => {
+test('mark all read can be undone, also after a failure', async ({ page, site, context }) => {
 	await setUp(page);
 	await follow(page, site.url);
 	const list = page.getByRole('main');
@@ -126,6 +126,10 @@ test('mark all read can be undone', async ({ page, site }) => {
 	await page.getByRole('button', { name: 'Mark all read' }).click();
 	await expect(page.getByText('Marked 79 articles read')).toBeVisible();
 	await expect(list.getByRole('link', { name: story(1) })).not.toContainText('Unread:');
+	await context.setOffline(true);
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByText('The server cannot be reached')).toBeVisible();
+	await context.setOffline(false);
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(list.getByRole('link', { name: story(1) })).toContainText('Unread:');
 	await expect(list.getByRole('link', { name: story(2) })).toHaveCount(0); // it was read before
