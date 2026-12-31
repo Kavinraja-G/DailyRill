@@ -2,6 +2,8 @@
 
 DailyRill is a web app. You can put it on the home screen, where it opens like any other app, without the browser around it. Native clients will be released in future version soon. :)
 
+![The list, a swipe that marks an article read, and an open article](images/phone.png)
+
 Your server needs an address with HTTPS, such as `https://reader.example.com`. Without HTTPS, some phones only make a bookmark, and passkeys do not work.
 
 ## Put it on the home screen

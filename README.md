@@ -38,6 +38,8 @@ A fast, self-hosted feed reader. One small program, one data folder, and your ow
 
 ![The grid view](docs/images/grid.png)
 
+![On a phone: the list, a swipe that marks an article read, and an open article](docs/images/phone.png)
+
 **Not there yet:** playing podcasts, reading articles offline, apps that use the Google Reader API, and languages other than English.
 
 ## Run it
